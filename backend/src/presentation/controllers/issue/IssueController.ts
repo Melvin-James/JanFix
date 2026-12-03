@@ -24,6 +24,8 @@ import type { IRemoveIssueUpvoteUseCase } from "../../../application/use-cases/u
 import type { IGetIssueUpvoteStatusUseCase } from "../../../application/use-cases/usecase interfaces/issue/IGetIssueUpvoteStatusUseCase.ts";
 import type { ICreateIssueCommentUseCase } from "../../../application/use-cases/usecase interfaces/issue/ICreateIssueCommentUseCase.ts";
 import type { IGetIssueCommentsUseCase } from "../../../application/use-cases/usecase interfaces/issue/IGetIssueCommentsUseCase.ts";
+import type { IRegisterCommunityActivityUseCase } from "../../../application/use-cases/usecase interfaces/issue/IRegisterCommunityActivityUseCase.ts";
+import type { IGetCommunityActivityStatusUseCase } from "../../../application/use-cases/usecase interfaces/issue/IGetCommunityActivityStatusUseCase.ts";
 
 export class IssueController {
 
@@ -47,7 +49,11 @@ export class IssueController {
 
         private readonly _createIssueCommentUseCase: ICreateIssueCommentUseCase,
 
-        private readonly _getIssueCommentsUseCase: IGetIssueCommentsUseCase
+        private readonly _getIssueCommentsUseCase: IGetIssueCommentsUseCase,
+
+        private readonly _registerCommunityActivityUseCase?: IRegisterCommunityActivityUseCase,
+
+        private readonly _getCommunityActivityStatusUseCase?: IGetCommunityActivityStatusUseCase
 
     ) { }
 
@@ -92,8 +98,8 @@ export class IssueController {
             isCommunityQuery === "true"
                 ? true
                 : isCommunityQuery === "false"
-                ? false
-                : undefined;
+                    ? false
+                    : undefined;
 
         const filters = {
             status: typeof req.query.status === "string" ? req.query.status : undefined,
@@ -243,5 +249,45 @@ export class IssueController {
         const result = await this._getIssueCommentsUseCase.execute(issueId, userId, page, pageSize);
 
         sendPaginated(res, result.items, result.pagination, "comments", HttpStatusCode.OK);
+    });
+
+    registerCommunityActivity = asyncHandler(async (req: AuthRequest, res: Response): Promise<void> => {
+        const userId = req.user?.userId;
+        if (!userId) {
+            sendError(res, AppMessages.ERROR.UNAUTHORIZED, HttpStatusCode.UNAUTHORIZED);
+            return;
+        }
+
+        const issueId = req.params.issueId as string;
+        const { phoneNumber } = req.body;
+
+        if (!this._registerCommunityActivityUseCase) {
+            throw new ApiError(HttpStatusCode.INTERNAL_SERVER_ERROR, "Registration use case not initialized");
+        }
+
+        const result = await this._registerCommunityActivityUseCase.execute({
+            issueId,
+            userId,
+            phoneNumber,
+        });
+
+        sendSuccess(res, result, AppMessages.SUCCESS.COMMUNITY_ACTIVITY_REGISTERED, HttpStatusCode.CREATED, {
+            registration: result,
+        });
+    });
+
+    getCommunityActivityStatus = asyncHandler(async (req: AuthRequest, res: Response): Promise<void> => {
+        const userId = req.user?.userId;
+        const issueId = req.params.issueId as string;
+
+        if (!this._getCommunityActivityStatusUseCase) {
+            throw new ApiError(HttpStatusCode.INTERNAL_SERVER_ERROR, "Status use case not initialized");
+        }
+
+        const status = await this._getCommunityActivityStatusUseCase.execute(issueId, userId);
+
+        sendSuccess(res, status, undefined, HttpStatusCode.OK, {
+            status,
+        });
     });
 }

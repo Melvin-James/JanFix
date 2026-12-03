@@ -36,6 +36,7 @@ export interface Issue {
     proposalSelectedAt?: Date | undefined;
     fundingSnapshot?: IssueFundingSnapshot | undefined;
     isCommunityIssue?: boolean | undefined;
+    communityParticipantCount?: number | undefined;
     createdAt?: Date;
     updatedAt?: Date;
 }

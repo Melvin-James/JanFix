@@ -197,15 +197,21 @@ export const IssueDetailsPage: React.FC = () => {
 
   return (
     <MainLayout>
-      <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8 space-y-6">
         {/* Navigation back */}
         <div className="flex items-center justify-between">
           <Link
-            to={isAdmin ? "/admin/issues" : "/feed"}
+            to={isAdmin ? "/admin/issues" : issue?.isCommunityIssue ? "/community-activities" : "/feed"}
             className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors"
           >
             <ArrowLeft className="h-4 w-4" />
-            <span>{isAdmin ? "Back to Issue Review Queue" : "Back to Community Issues"}</span>
+            <span>
+              {isAdmin
+                ? "Back to Issue Review Queue"
+                : issue?.isCommunityIssue
+                ? "Back to Community Activities"
+                : "Back to Community Issues"}
+            </span>
           </Link>
         </div>
 
@@ -322,6 +328,7 @@ export const IssueDetailsPage: React.FC = () => {
             <IssueDetailsContent
               issue={issue}
               onRefreshIssue={fetchIssue}
+              layoutMode="two-column"
               actions={
                 <>
                   <div className="flex items-center gap-3">

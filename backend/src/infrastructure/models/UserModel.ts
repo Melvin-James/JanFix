@@ -96,77 +96,82 @@ export interface UserDocument extends Document {
     authProvider: AuthProvider;
     accountStatus: AccountStatus;
     googleId?: string;
+    phoneNumber?: string;
     providerProfile?: ProviderProfileDoc;
 }
 
 // ─── Schema ─────────────────────────────────────────────────────────────────
 
 const userSchema = new mongoose.Schema(
-{
-    fullName: {
-        type: String,
-        required: true,
-        trim: true,
-    },
-
-    email: {
-        type: String,
-        required: true,
-        unique: true,
-        lowercase: true,
-        trim: true,
-    },
-
-    password: {
-        type: String,
-        required: false,
-    },
-
-    roles: {
-        type: [{
+    {
+        fullName: {
             type: String,
-            enum: Object.values(Role),
-        }],
-        default: [Role.USER],
-    },
+            required: true,
+            trim: true,
+        },
 
-    activeMode: {
-        type: String,
-        enum: ["USER", "SERVICE_PROVIDER"],
-        default: "USER"
-    },
+        email: {
+            type: String,
+            required: true,
+            unique: true,
+            lowercase: true,
+            trim: true,
+        },
 
-    isVerified: {
-        type: Boolean,
-        default: false,
-    },
+        password: {
+            type: String,
+            required: false,
+        },
 
-    authProvider: {
-        type: String,
-        enum: Object.values(AuthProvider),
-        default: AuthProvider.LOCAL,
-    },
+        roles: {
+            type: [{
+                type: String,
+                enum: Object.values(Role),
+            }],
+            default: [Role.USER],
+        },
 
-    accountStatus: {
-        type: String,
-        enum: Object.values(AccountStatus),
-        default: AccountStatus.ACTIVE,
-        required: true,
-    },
+        activeMode: {
+            type: String,
+            enum: ["USER", "SERVICE_PROVIDER"],
+            default: "USER"
+        },
 
-    googleId: {
-        type: String,
-        sparse: true,
-    },
+        isVerified: {
+            type: Boolean,
+            default: false,
+        },
 
-    providerProfile: {
-        type: providerProfileSchema,
-        default: undefined,
-    }
-},
-{
-    timestamps: true,
-});
+        authProvider: {
+            type: String,
+            enum: Object.values(AuthProvider),
+            default: AuthProvider.LOCAL,
+        },
+
+        accountStatus: {
+            type: String,
+            enum: Object.values(AccountStatus),
+            default: AccountStatus.ACTIVE,
+            required: true,
+        },
+
+        googleId: {
+            type: String,
+            sparse: true,
+        },
+
+        phoneNumber: {
+            type: String
+        },
+
+        providerProfile: {
+            type: providerProfileSchema,
+            default: undefined,
+        }
+    },
+    {
+        timestamps: true,
+    });
 
 const UserModel = mongoose.model<UserDocument>("User", userSchema);
 

@@ -25,9 +25,9 @@ export class UserMapper {
 
       ...(document.password !== undefined && { password: document.password }),
 
-      roles: document.roles,    
+      roles: document.roles,
 
-      activeMode: document.activeMode ?? "USER",    
+      activeMode: document.activeMode ?? "USER",
 
       isVerified: document.isVerified,
 
@@ -36,6 +36,8 @@ export class UserMapper {
       accountStatus: document.accountStatus,
 
       ...(document.googleId !== undefined && { googleId: document.googleId }),
+
+      ...(document.phoneNumber !== undefined && { phoneNumber: document.phoneNumber }),
 
       ...(document.providerProfile && {
         providerProfile: {
@@ -75,8 +77,8 @@ export class UserMapper {
                 typeof cat === "object" && cat !== null && "_id" in cat
                   ? String((cat as { _id: unknown })._id)
                   : typeof cat === "object" && cat !== null && "name" in cat
-                  ? String((cat as { name: unknown }).name)
-                  : String(cat)
+                    ? String((cat as { name: unknown }).name)
+                    : String(cat)
               ),
             }),
             ...(document.providerProfile.workPreferences?.websiteLinks !== undefined && {
