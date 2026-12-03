@@ -68,6 +68,7 @@ export class IssueMapper {
                 }
                 : undefined,
             isCommunityIssue: Boolean(document.isCommunityIssue),
+            communityParticipantCount: typeof document.communityParticipantCount === "number" ? document.communityParticipantCount : 0,
             createdAt: document.createdAt,
             updatedAt: document.updatedAt,
         };

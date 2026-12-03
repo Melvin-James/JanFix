@@ -43,7 +43,7 @@ function ProviderRedirect() {
       if (isMountedRef.current) {
         setRedirectPath(
           getOnboardingRedirectPath(
-            response.provider.onboardingStatus
+            response.data.profile.onboardingStatus
           )
         );
       }

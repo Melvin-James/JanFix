@@ -10,6 +10,9 @@ import type {
   IssueDetailsResponse,
   UpvoteStateResponse,
   UserIssuesResponse,
+  RegisterCommunityActivityPayload,
+  RegisterCommunityActivityResponse,
+  CommunityActivityStatusResponse,
 } from "../types/issue";
 import type { Category } from "../../admin/types/Category";
 
@@ -108,4 +111,25 @@ export const createIssueComment = async (
   );
   return response.data;
 };
+
+export const registerCommunityActivity = async (
+  issueId: string,
+  payload: RegisterCommunityActivityPayload
+): Promise<RegisterCommunityActivityResponse> => {
+  const response = await axiosInstance.post<RegisterCommunityActivityResponse>(
+    `/issues/${issueId}/community-activity/register`,
+    payload
+  );
+  return response.data;
+};
+
+export const getCommunityActivityStatus = async (
+  issueId: string
+): Promise<CommunityActivityStatusResponse> => {
+  const response = await axiosInstance.get<CommunityActivityStatusResponse>(
+    `/issues/${issueId}/community-activity/status`
+  );
+  return response.data;
+};
+
 

@@ -18,7 +18,8 @@ export const AppMessages = {
     RESET_OTP_VERIFIED: "OTP verified successfully",
     OTP_RESENT_SUCCESS: "OTP resent successfully",
     ISSUE_APPROVED: "Issue approved successfully",
-    ISSUE_REJECTED: "Issue rejected successfully"
+    ISSUE_REJECTED: "Issue rejected successfully",
+    COMMUNITY_ACTIVITY_REGISTERED: "Successfully registered for community activity"
   },
   ERROR: {
     ISSUE_NOT_FOUND: "Issue not found",
@@ -73,6 +74,10 @@ export const AppMessages = {
     UNSUPPORTED_IMAGE_FORMAT: "Unsupported image format. Only JPEG, PNG, and WebP are allowed",
     IMAGE_SIZE_LIMIT_EXCEEDED: "Image size exceeds the 5 MB limit",
     UNAUTHORIZED_UPLOAD_KEY_PREFIX: "Unauthorized upload key prefix",
-    LOCATION_INFORMATION_REQUIRED: "Complete location information is required"
+    LOCATION_INFORMATION_REQUIRED: "Complete location information is required",
+    COMMUNITY_ACTIVITY_ALREADY_REGISTERED: "You are already registered for this community activity",
+    COMMUNITY_ACTIVITY_CAPACITY_FULL: "Community activity participant capacity has been reached",
+    COMMUNITY_ACTIVITY_REGISTRATION_CLOSED: "Community activity registration is currently closed",
+    NOT_A_COMMUNITY_ACTIVITY: "This civic issue is not an open community activity"
   }
 };

@@ -40,8 +40,10 @@ export class LoginMapper {
       email: user.email,
 
       roles: user.roles,
-      
+
       isVerified: user.isVerified,
+
+      ...(user.phoneNumber && { phoneNumber: user.phoneNumber }),
 
       accountStatus: user.accountStatus,
 

@@ -157,6 +157,7 @@ export class ProposalSelectionRepository implements IProposalSelectionRepository
                         proposalWindowStatus: ProposalWindowStatus.CLOSED,
                         fundingSnapshot,
                         isCommunityIssue,
+                        communityParticipantCount: 0,
                     },
                 },
                 { session, returnDocument: "after" }

@@ -20,7 +20,7 @@ export interface User {
 
     roles: Role[];
 
-    activeMode: ApplicationMode;    
+    activeMode: ApplicationMode;
 
     isVerified: boolean;
 
@@ -30,7 +30,9 @@ export interface User {
 
     googleId?: string;
 
+    phoneNumber?: string;
+
     providerProfile?: ProviderProfile
-    
+
 }
 

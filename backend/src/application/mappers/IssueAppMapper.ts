@@ -43,6 +43,7 @@ export class IssueAppMapper {
                 }
                 : undefined,
             isCommunityIssue: Boolean(issue.isCommunityIssue),
+            communityParticipantCount: issue.communityParticipantCount ?? 0,
             createdAt: issue.createdAt,
             updatedAt: issue.updatedAt,
             ...(options?.includeRejectionReason && issue.rejectionReason
