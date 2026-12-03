@@ -78,8 +78,8 @@ function MainNavbar({ onToggleSidebar, sidebarOpen = false }: MainNavbarProps) {
     try {
       setDropdownOpen(false);
       await logoutUser();
+      navigate("/login", { replace: true, state: null });
       clearAuth();
-      navigate("/login");
     } catch (error) {
       console.error("Logout failed:", error);
     }
