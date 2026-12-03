@@ -74,6 +74,8 @@ export const ApiEndpoints = {
     UPVOTE_STATUS: "/:issueId/upvote-status",
     COMMENTS: "/:issueId/comments",
     DONATIONS: "/:issueId/donations",
+    COMMUNITY_ACTIVITY_REGISTER: "/:issueId/community-activity/register",
+    COMMUNITY_ACTIVITY_STATUS: "/:issueId/community-activity/status",
   },
   NOTIFICATIONS: {
     BASE: "/api/v1/notifications",

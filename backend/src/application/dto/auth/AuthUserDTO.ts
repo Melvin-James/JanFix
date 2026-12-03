@@ -15,6 +15,7 @@ export interface AuthUserDTO {
     email: string;
     roles: Role[];
     isVerified: boolean;
+    phoneNumber?: string;
     accountStatus?: AccountStatus;
     activeMode?: ApplicationMode;
     providerAccess?: ProviderAccessSummary;

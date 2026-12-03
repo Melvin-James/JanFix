@@ -40,13 +40,6 @@ export class CreateDonationPaymentIntentUseCase {
       throw new ApiError(HttpStatusCode.NOT_FOUND, "Issue not found.");
     }
 
-    if (issue.visibility !== IssueVisibility.PUBLIC) {
-      throw new ApiError(
-        HttpStatusCode.BAD_REQUEST,
-        "Only public community issues are eligible for donations."
-      );
-    }
-
     if (issue.status !== IssueStatus.FUNDRAISING) {
       throw new ApiError(
         HttpStatusCode.BAD_REQUEST,

@@ -114,6 +114,7 @@ export interface Issue {
   selectedProvider?: PublicProviderProfile;
   timelineEvents?: IssueTimelineEvent[];
   isCommunityIssue?: boolean;
+  communityParticipantCount?: number;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -147,6 +148,42 @@ export interface UserIssuesResponse {
     totalItems: number;
     totalPages: number;
   };
+}
+
+export interface CommunityActivityStatus {
+  isRegistered: boolean;
+  currentParticipants: number;
+  maxCapacity: number;
+  remainingSlots: number;
+  isRegistrationOpen: boolean;
+  requiresCommunityChat: boolean;
+  registeredAt?: string;
+}
+
+export interface CommunityActivityRegistrationResult {
+  isRegistered: boolean;
+  currentParticipants: number;
+  maxCapacity: number;
+  remainingSlots: number;
+  isRegistrationOpen: boolean;
+  requiresCommunityChat: boolean;
+  registrationId: string;
+  registeredAt: string;
+}
+
+export interface RegisterCommunityActivityPayload {
+  phoneNumber: string;
+}
+
+export interface RegisterCommunityActivityResponse {
+  success: boolean;
+  message: string;
+  registration: CommunityActivityRegistrationResult;
+}
+
+export interface CommunityActivityStatusResponse {
+  success: boolean;
+  status: CommunityActivityStatus;
 }
 
 export interface FeedIssuesParams {

@@ -36,6 +36,10 @@ import { CreateIssueCommentUseCase } from "../../application/use-cases/issue/Cre
 import { GetIssueCommentsUseCase } from "../../application/use-cases/issue/GetIssueCommentsUseCase.ts";
 
 import { createCommentValidator } from "../validators/issue/createCommentValidator.ts";
+import { registerCommunityActivityValidator } from "../validators/issue/registerCommunityActivityValidator.ts";
+import { CommunityActivityRegistrationRepository } from "../../infrastructure/repositories/CommunityActivityRegistrationRepository.ts";
+import { RegisterCommunityActivityUseCase } from "../../application/use-cases/issue/RegisterCommunityActivityUseCase.ts";
+import { GetCommunityActivityStatusUseCase } from "../../application/use-cases/issue/GetCommunityActivityStatusUseCase.ts";
 
 import { authenticate } from "../middlewares/authMiddleware.ts";
 
@@ -97,6 +101,20 @@ const createIssueCommentUseCase = new CreateIssueCommentUseCase(issueRepository,
 
 const getIssueCommentsUseCase = new GetIssueCommentsUseCase(issueRepository, issueCommentRepository);
 
+const communityActivityRegistrationRepository = new CommunityActivityRegistrationRepository();
+
+const registerCommunityActivityUseCase = new RegisterCommunityActivityUseCase(
+    communityActivityRegistrationRepository,
+    issueRepository,
+    proposalRepository
+);
+
+const getCommunityActivityStatusUseCase = new GetCommunityActivityStatusUseCase(
+    communityActivityRegistrationRepository,
+    issueRepository,
+    proposalRepository
+);
+
 const issueController = new IssueController(
     createIssueUseCase,
     getIssueByIdUseCase,
@@ -107,7 +125,9 @@ const issueController = new IssueController(
     removeIssueUpvoteUseCase,
     getIssueUpvoteStatusUseCase,
     createIssueCommentUseCase,
-    getIssueCommentsUseCase
+    getIssueCommentsUseCase,
+    registerCommunityActivityUseCase,
+    getCommunityActivityStatusUseCase
 );
 
 // Public / Feed endpoints (with optional auth for personal visibility rules)
@@ -141,5 +161,20 @@ router.get(ApiEndpoints.ISSUES.BY_ID, authenticate, issueController.getIssueById
 
 // Public route: Get donations for an issue
 router.get(ApiEndpoints.ISSUES.DONATIONS, donationController.getIssueDonations);
+
+// Community activity registration endpoints (authenticated, user mode)
+router.post(
+    ApiEndpoints.ISSUES.COMMUNITY_ACTIVITY_REGISTER,
+    authenticate,
+    requireActiveMode("USER"),
+    validate(registerCommunityActivityValidator),
+    issueController.registerCommunityActivity
+);
+
+router.get(
+    ApiEndpoints.ISSUES.COMMUNITY_ACTIVITY_STATUS,
+    authenticate,
+    issueController.getCommunityActivityStatus
+);
 
 export default router;

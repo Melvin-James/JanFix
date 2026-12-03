@@ -94,6 +94,7 @@ export interface IssueResponseDTO {
     selectedProvider?: PublicProviderProfileDTO | undefined;
     timelineEvents?: IssueTimelineEventDTO[] | undefined;
     isCommunityIssue?: boolean | undefined;
+    communityParticipantCount?: number | undefined;
     createdAt?: Date | undefined;
     updatedAt?: Date | undefined;
 }

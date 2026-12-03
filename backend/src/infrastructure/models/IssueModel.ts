@@ -36,6 +36,7 @@ export interface IssueDocument extends Document {
     proposalSelectedAt?: Date;
     fundingSnapshot?: IssueFundingSnapshotSubdocument;
     isCommunityIssue: boolean;
+    communityParticipantCount: number;
     createdAt: Date;
     updatedAt: Date;
 }
@@ -168,6 +169,12 @@ const issueSchema = new Schema<IssueDocument>(
             type: Boolean,
             default: false,
             index: true,
+        },
+        communityParticipantCount: {
+            type: Number,
+            default: 0,
+            min: 0,
+            required: true,
         },
     },
     {
