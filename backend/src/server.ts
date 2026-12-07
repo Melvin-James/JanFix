@@ -1,12 +1,10 @@
+import http from "node:http";
 import { env } from "./infrastructure/config/env.ts";
-
 import redisClient from "./infrastructure/config/redis.ts";
-
 import app from "./app.ts";
-
 import connectDB from "./infrastructure/database/db.ts";
-
 import logger from "./shared/utils/logger.ts";
+import { initSocketServer } from "./infrastructure/socket/socketServer.ts";
 
 const PORT = env.PORT || 5000;
 
@@ -17,9 +15,12 @@ redisClient.connect()
     logger.info("Redis Connected");
   })
   .catch((error) => {
-    logger.error({err: error}, "Redis connection failed");
+    logger.error({ err: error }, "Redis connection failed");
   });
 
-app.listen(PORT, () => {
-  logger.info({port: PORT}, `Server running on port ${PORT}`);
+const httpServer = http.createServer(app);
+initSocketServer(httpServer);
+
+httpServer.listen(PORT, () => {
+  logger.info({ port: PORT }, `Server running on port ${PORT}`);
 });

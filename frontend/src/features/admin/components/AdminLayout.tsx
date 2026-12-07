@@ -12,13 +12,13 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="flex min-h-screen flex-col bg-slate-50">
       <AdminSidebar open={sidebarOpen} onNavigate={() => setSidebarOpen(false)} />
       <AdminHeader
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((open) => !open)}
       />
-      <main className="min-h-[calc(100vh-7.75rem)] md:ml-56">{children}</main>
+      <main className="flex-1 min-w-0 md:ml-56">{children}</main>
       <AdminFooter />
     </div>
   );

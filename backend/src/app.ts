@@ -14,6 +14,8 @@ import notificationRoutes from "./presentation/routes/notificationRoutes.ts";
 
 import donationRoutes, { donationController } from "./presentation/routes/donationRoutes.ts";
 
+import communityChatRoutes from "./presentation/routes/communityChatRoutes.ts";
+
 import errorMiddleware from "./presentation/middlewares/errorMiddleware.ts";
 
 import { ApiEndpoints } from "./shared/constants/apiEndpoints.ts";
@@ -50,6 +52,8 @@ app.use(ApiEndpoints.ISSUES.BASE, issueRoutes);
 app.use(ApiEndpoints.NOTIFICATIONS.BASE, notificationRoutes);
 
 app.use(ApiEndpoints.DONATIONS.BASE, donationRoutes);
+
+app.use(ApiEndpoints.COMMUNITY_ACTIVITIES.BASE, communityChatRoutes);
 
 app.use(errorMiddleware);
 
