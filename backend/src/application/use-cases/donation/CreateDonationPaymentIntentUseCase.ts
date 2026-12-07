@@ -5,10 +5,10 @@ import type { IUserRepository } from "../../../domain/interface/IUserRepository.
 import type { IDonationRepository } from "../../../domain/interface/IDonationRepository.ts";
 import type { StripeService } from "../../../infrastructure/services/StripeService.ts";
 import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
-import { IssueVisibility } from "../../../domain/enums/IssueVisibility.ts";
 import { ProposalFundingType } from "../../../domain/enums/ProposalFundingType.ts";
 import { DonationStatus } from "../../../domain/enums/DonationStatus.ts";
 import { PaymentProvider } from "../../../domain/enums/PaymentProvider.ts";
+import type { PrivateIssueAccessPolicy } from "../../services/PrivateIssueAccessPolicy.ts";
 import type {
   CreateDonationIntentInput,
   CreateDonationIntentResult,
@@ -19,7 +19,8 @@ export class CreateDonationPaymentIntentUseCase {
     private _issueRepository: IIssueRepository,
     private _userRepository: IUserRepository,
     private _donationRepository: IDonationRepository,
-    private _stripeService: StripeService
+    private _stripeService: StripeService,
+    private _privateAccessPolicy?: PrivateIssueAccessPolicy
   ) {}
 
   async execute(
@@ -38,6 +39,10 @@ export class CreateDonationPaymentIntentUseCase {
     const issue = await this._issueRepository.findById(issueId);
     if (!issue || !issue.id) {
       throw new ApiError(HttpStatusCode.NOT_FOUND, "Issue not found.");
+    }
+
+    if (this._privateAccessPolicy) {
+      await this._privateAccessPolicy.assertCanDonateToIssue(issue, userId);
     }
 
     if (issue.status !== IssueStatus.FUNDRAISING) {

@@ -6,6 +6,7 @@ import type {
 import type { ICommunityActivityRegistrationRepository } from "../../../domain/interface/ICommunityActivityRegistrationRepository.ts";
 import type { IProposalRepository } from "../../../domain/interface/IProposalRepository.ts";
 import type { IIssueRepository } from "../../../domain/interface/IIssueRepository.ts";
+import type { PrivateIssueAccessPolicy } from "../../services/PrivateIssueAccessPolicy.ts";
 import { CommunityActivityRegistrationError } from "../../../domain/interface/ICommunityActivityRegistrationRepository.ts";
 import ApiError from "../../../shared/utils/apiError.ts";
 import { HttpStatusCode } from "../../../shared/enums/HttpStatusCode.ts";
@@ -26,7 +27,8 @@ export class RegisterCommunityActivityUseCase implements IRegisterCommunityActiv
     constructor(
         private readonly _registrationRepo: ICommunityActivityRegistrationRepository,
         private readonly _issueRepo: IIssueRepository,
-        private readonly _proposalRepo: IProposalRepository
+        private readonly _proposalRepo: IProposalRepository,
+        private readonly _privateAccessPolicy?: PrivateIssueAccessPolicy
     ) {}
 
     async execute(
@@ -47,6 +49,13 @@ export class RegisterCommunityActivityUseCase implements IRegisterCommunityActiv
         }
 
         try {
+            if (this._privateAccessPolicy) {
+                const targetIssue = await this._issueRepo.findById(issueId);
+                if (targetIssue) {
+                    await this._privateAccessPolicy.assertCanRegisterForActivity(targetIssue, userId);
+                }
+            }
+
             const serverNow = new Date();
             const result = await this._registrationRepo.registerParticipantAtomic(
                 issueId,

@@ -18,6 +18,7 @@ import { ProposalFundingType } from "../../../domain/enums/ProposalFundingType.t
 import type { IStorageService } from "../../services/IStorageService.ts";
 import { refreshUploadedFileUrls } from "../../services/refreshUploadedFileUrls.ts";
 import { Role } from "../../../domain/enums/Role.ts";
+import type { IPrivateIssueMemberRepository } from "../../../domain/interface/IPrivateIssueMemberRepository.ts";
 
 function buildTimelineEvents(issue: Issue): IssueTimelineEventDTO[] {
     const isNgoOwn = issue.fundingSnapshot?.fundingType === ProposalFundingType.NGO_OWN_FUNDING;
@@ -95,7 +96,8 @@ export class GetIssueByIdUseCase implements IGetIssueByIdUseCase {
         private readonly _issueRepository: IIssueRepository,
         private readonly _storageService: IStorageService,
         private readonly _proposalRepository?: IProposalRepository,
-        private readonly _userRepository?: IUserRepository
+        private readonly _userRepository?: IUserRepository,
+        private readonly _memberRepository?: IPrivateIssueMemberRepository
     ) {}
 
     async execute(
@@ -119,7 +121,13 @@ export class GetIssueByIdUseCase implements IGetIssueByIdUseCase {
             issue.status !== IssueStatus.REJECTED;
 
         if (isPostApprovalPrivateIssue && !isCreator && !isAdmin) {
-            throw new ApiError(HttpStatusCode.FORBIDDEN, "You do not have permission to view this private issue");
+            const isMember =
+                requestingUserId && this._memberRepository
+                    ? await this._memberRepository.isMember(issueId, requestingUserId)
+                    : false;
+            if (!isMember) {
+                throw new ApiError(HttpStatusCode.FORBIDDEN, "You do not have permission to view this private issue");
+            }
         }
 
         // Rejected issues are restricted to the original reporter and authorized administrators
