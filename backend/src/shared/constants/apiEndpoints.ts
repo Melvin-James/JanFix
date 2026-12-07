@@ -96,4 +96,9 @@ export const ApiEndpoints = {
     CHAT: "/:issueId/chat",
     MESSAGES: "/:issueId/messages",
   },
+  PRIVATE_ISSUES: {
+    BASE: "/api/v1/private-issues",
+    SEARCH_USERS: "/:issueId/users/search",
+    MEMBERS: "/:issueId/members",
+  },
 } as const;

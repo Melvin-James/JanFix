@@ -186,6 +186,22 @@ export interface CommunityActivityStatusResponse {
   status: CommunityActivityStatus;
 }
 
+export interface PrivateIssueMemberItem {
+  id: string;
+  issueId: string;
+  userId: string;
+  fullName: string;
+  profileImage?: string;
+  addedBy: string;
+  addedAt: string;
+}
+
+export interface PrivateIssueAutocompleteUser {
+  id: string;
+  fullName: string;
+  profileImage?: string;
+}
+
 export interface FeedIssuesParams {
   page?: number;
   pageSize?: number;

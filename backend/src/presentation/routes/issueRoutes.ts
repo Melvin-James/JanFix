@@ -40,6 +40,8 @@ import { registerCommunityActivityValidator } from "../validators/issue/register
 import { CommunityActivityRegistrationRepository } from "../../infrastructure/repositories/CommunityActivityRegistrationRepository.ts";
 import { RegisterCommunityActivityUseCase } from "../../application/use-cases/issue/RegisterCommunityActivityUseCase.ts";
 import { GetCommunityActivityStatusUseCase } from "../../application/use-cases/issue/GetCommunityActivityStatusUseCase.ts";
+import { PrivateIssueMemberRepository } from "../../infrastructure/repositories/PrivateIssueMemberRepository.ts";
+import { PrivateIssueAccessPolicy } from "../../application/services/PrivateIssueAccessPolicy.ts";
 
 import { authenticate } from "../middlewares/authMiddleware.ts";
 
@@ -74,11 +76,16 @@ const createIssueUseCase = new CreateIssueUseCase(
     storageService
 );
 
+const privateIssueMemberRepository = new PrivateIssueMemberRepository();
+
+const privateIssueAccessPolicy = new PrivateIssueAccessPolicy(privateIssueMemberRepository);
+
 const getIssueByIdUseCase = new GetIssueByIdUseCase(
     issueRepository,
     storageService,
     proposalRepository,
-    userRepository
+    userRepository,
+    privateIssueMemberRepository
 );
 
 const getUserIssuesUseCase = new GetUserIssuesUseCase(issueRepository, storageService);
@@ -106,7 +113,8 @@ const communityActivityRegistrationRepository = new CommunityActivityRegistratio
 const registerCommunityActivityUseCase = new RegisterCommunityActivityUseCase(
     communityActivityRegistrationRepository,
     issueRepository,
-    proposalRepository
+    proposalRepository,
+    privateIssueAccessPolicy
 );
 
 const getCommunityActivityStatusUseCase = new GetCommunityActivityStatusUseCase(
