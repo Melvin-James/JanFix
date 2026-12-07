@@ -58,6 +58,7 @@ import AdminProposalDetailsPage from "../features/admin/pages/AdminProposalDetai
 import IssueFeedPage from "../features/issues/pages/IssueFeedPage";
 import IssueDetailsPage from "../features/issues/pages/IssueDetailsPage";
 import CommunityActivitiesPage from "../features/issues/pages/CommunityActivitiesPage";
+import CommunityChatPage from "../features/chat/pages/CommunityChatPage";
 import DonationSuccessPage from "../features/donations/pages/DonationSuccessPage";
 import DonationFailurePage from "../features/donations/pages/DonationFailurePage";
 import DonationResultPage from "../features/donations/pages/DonationResultPage";
@@ -174,6 +175,17 @@ function AppRouter() {
             <ProtectedRoute>
                 <UserModeRoute>
                     <CommunityActivitiesPage />
+                </UserModeRoute>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/community-activities/:issueId/chat"
+          element={
+            <ProtectedRoute>
+                <UserModeRoute>
+                    <CommunityChatPage />
                 </UserModeRoute>
             </ProtectedRoute>
           }

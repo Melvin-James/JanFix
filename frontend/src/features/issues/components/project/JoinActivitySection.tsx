@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Users,
   Calendar,
@@ -12,7 +13,6 @@ import type { Issue, CommunityActivityStatus, CommunityActivityRegistrationResul
 import { getCommunityActivityStatus } from "../../services/issueService";
 import { RegisterActivityModal } from "../activity/RegisterActivityModal";
 import { RegistrationSuccessModal } from "../activity/RegistrationSuccessModal";
-import { CommunityChatComingSoonModal } from "../activity/CommunityChatComingSoonModal";
 
 export interface JoinActivitySectionProps {
   issue: Issue;
@@ -30,12 +30,12 @@ export const JoinActivitySection: React.FC<JoinActivitySectionProps> = ({
   const initialChatRequired = Boolean(proposal?.ngoDetails?.requiresCommunityChat);
   const estimatedHours = proposal?.estimatedDurationHours;
 
+  const navigate = useNavigate();
   const [statusData, setStatusData] = useState<CommunityActivityStatus | null>(null);
 
   // Modals state
   const [isRegisterModalOpen, setIsRegisterModalOpen] = useState(false);
   const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
-  const [isChatPlaceholderOpen, setIsChatPlaceholderOpen] = useState(false);
 
   const fetchStatus = useCallback(async () => {
     if (!issue.isCommunityIssue) return;
@@ -92,13 +92,12 @@ export const JoinActivitySection: React.FC<JoinActivitySectionProps> = ({
     onRefresh?.();
   };
 
+  const isChatPermittedStatus = ["FUNDRAISING", "PLANNED", "ONGOING"].includes(issue.status);
+  const showChatButton = requiresCommunityChat && isJoined && isChatPermittedStatus;
+
   const handleChatClick = () => {
-    if (!isJoined) {
-      // If not registered, clicking "Join Chat" leads into the registration flow
-      setIsRegisterModalOpen(true);
-    } else {
-      // If registered, clicking "Chat" displays the coming soon placeholder
-      setIsChatPlaceholderOpen(true);
+    if (showChatButton) {
+      navigate(`/community-activities/${issue.id}/chat`);
     }
   };
 
@@ -124,16 +123,16 @@ export const JoinActivitySection: React.FC<JoinActivitySectionProps> = ({
           {/* Action Area */}
           <div className="flex flex-col items-start gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              {/* Conditional Chat Action (Section 6 Table) */}
-              {isJoined && (
+              {/* Conditional Chat Action: Only shown to registered users when chat is enabled & activity is active */}
+              {showChatButton && (
                 <button
                   type="button"
                   onClick={handleChatClick}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50/80 hover:border-blue-300 transition-colors shadow-2xs cursor-pointer"
-                  title={isJoined ? "Open activity chat placeholder" : "Join this activity to access team chat"}
+                  title="Open community activity chat"
                 >
                   <MessageSquare className="h-3.5 w-3.5 text-blue-600" />
-                  <span>{isJoined ? "Chat" : "Join Chat"}</span>
+                  <span>Chat</span>
                 </button>
               )}
 
@@ -277,16 +276,11 @@ export const JoinActivitySection: React.FC<JoinActivitySectionProps> = ({
       <RegistrationSuccessModal
         isOpen={isSuccessModalOpen}
         onClose={() => setIsSuccessModalOpen(false)}
+        issueId={issue.id}
         activityTitle={issue.title}
-        requiresCommunityChat={requiresCommunityChat}
+        requiresCommunityChat={requiresCommunityChat && isChatPermittedStatus}
         participantCount={statusData?.currentParticipants}
         maxCapacity={maxCapacity}
-      />
-
-      <CommunityChatComingSoonModal
-        isOpen={isChatPlaceholderOpen}
-        onClose={() => setIsChatPlaceholderOpen(false)}
-        activityTitle={issue.title}
       />
     </>
   );
