@@ -91,4 +91,9 @@ export const ApiEndpoints = {
     RETRY: "/:id/retry",
     ISSUE_DONATIONS: "/issues/:issueId",
   },
+  COMMUNITY_ACTIVITIES: {
+    BASE: "/api/v1/community-activities",
+    CHAT: "/:issueId/chat",
+    MESSAGES: "/:issueId/messages",
+  },
 } as const;
