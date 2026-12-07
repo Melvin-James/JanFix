@@ -4,6 +4,7 @@ import type { Issue } from "../../domain/entities/Issue.ts";
 import { IssueModel, type IssueDocument } from "../models/IssueModel.ts";
 import { IssueVoteModel } from "../models/IssueVoteModel.ts";
 import { IssueCommentModel } from "../models/IssueCommentModel.ts";
+import { PrivateIssueMemberModel } from "../models/PrivateIssueMemberModel.ts";
 import { BaseRepository } from "./base/BaseRepository.ts";
 import { IssueMapper } from "../mappers/IssueMapper.ts";
 import type { PaginatedResult } from "../../shared/types/Pagination.ts";
@@ -130,11 +131,23 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
         ];
 
         if (validRequestingUserId) {
+            const memberIssueIds = await PrivateIssueMemberModel.distinct("issueId", {
+                userId: validRequestingUserId,
+            });
+
             baseAccessConditions.push({
                 visibility: IssueVisibility.PRIVATE,
                 status: { $in: postApprovalPrivateStatuses },
                 createdBy: validRequestingUserId,
             });
+
+            if (memberIssueIds.length > 0) {
+                baseAccessConditions.push({
+                    visibility: IssueVisibility.PRIVATE,
+                    status: { $in: postApprovalPrivateStatuses },
+                    _id: { $in: memberIssueIds },
+                });
+            }
         }
 
         const andConditions: Record<string, unknown>[] = [{ $or: baseAccessConditions }];

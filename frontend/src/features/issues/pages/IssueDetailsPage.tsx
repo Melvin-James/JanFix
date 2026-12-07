@@ -20,6 +20,7 @@ import type { Issue } from "../types/issue";
 import { IssueVoteButton } from "../components/IssueVoteButton";
 import { IssueCommentsModal } from "../components/IssueCommentsModal";
 import { IssueDetailsContent } from "../components/IssueDetailsContent";
+import { PrivateIssueMembersSection } from "../components/PrivateIssueMembersSection";
 import { JanAICommunityAnalysisCard } from "../../admin/components/JanAICommunityAnalysisCard";
 import { getIssueAIAnalysis, triggerIssueAIAnalysis } from "../../admin/services/adminAIService";
 import type { IssueAIAnalysis } from "../../admin/types/adminAITypes";
@@ -323,6 +324,9 @@ export const IssueDetailsPage: React.FC = () => {
                 isRetrying={isRetryingAnalysis}
               />
             )}
+
+            {/* Private Issue Members Management (Reporter only, VERIFIED PRIVATE issues) */}
+            <PrivateIssueMembersSection issue={issue} />
 
             {/* Shared Presentation Content */}
             <IssueDetailsContent

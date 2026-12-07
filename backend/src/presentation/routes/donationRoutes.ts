@@ -13,18 +13,23 @@ import { GetDonationStatusUseCase } from "../../application/use-cases/donation/G
 import { RetryDonationPaymentUseCase } from "../../application/use-cases/donation/RetryDonationPaymentUseCase.ts";
 import { DonationController } from "../controllers/donation/DonationController.ts";
 import { ApiEndpoints } from "../../shared/constants/apiEndpoints.ts";
+import { PrivateIssueMemberRepository } from "../../infrastructure/repositories/PrivateIssueMemberRepository.ts";
+import { PrivateIssueAccessPolicy } from "../../application/services/PrivateIssueAccessPolicy.ts";
 
 // Instantiations for DI
 const donationRepository = new DonationRepository();
 const issueRepository = new IssueRepository();
 const userRepository = new UserRepository();
 const stripeService = new StripeService();
+const privateIssueMemberRepository = new PrivateIssueMemberRepository();
+const privateIssueAccessPolicy = new PrivateIssueAccessPolicy(privateIssueMemberRepository);
 
 const createPaymentIntentUseCase = new CreateDonationPaymentIntentUseCase(
   issueRepository,
   userRepository,
   donationRepository,
-  stripeService
+  stripeService,
+  privateIssueAccessPolicy
 );
 
 const handleWebhookUseCase = new HandleStripeWebhookUseCase(

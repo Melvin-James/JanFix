@@ -13,6 +13,8 @@ import type {
   RegisterCommunityActivityPayload,
   RegisterCommunityActivityResponse,
   CommunityActivityStatusResponse,
+  PrivateIssueMemberItem,
+  PrivateIssueAutocompleteUser,
 } from "../types/issue";
 import type { Category } from "../../admin/types/Category";
 
@@ -129,6 +131,47 @@ export const getCommunityActivityStatus = async (
   const response = await axiosInstance.get<CommunityActivityStatusResponse>(
     `/issues/${issueId}/community-activity/status`
   );
+  return response.data;
+};
+
+export const getPrivateIssueMembers = async (
+  issueId: string
+): Promise<PrivateIssueMemberItem[]> => {
+  const response = await axiosInstance.get<{
+    success: boolean;
+    members: PrivateIssueMemberItem[];
+  }>(`/private-issues/${issueId}/members`);
+  return response.data.members;
+};
+
+export const searchPrivateIssueUsers = async (
+  issueId: string,
+  query: string
+): Promise<PrivateIssueAutocompleteUser[]> => {
+  const response = await axiosInstance.get<{
+    success: boolean;
+    users: PrivateIssueAutocompleteUser[];
+  }>(`/private-issues/${issueId}/users/search`, {
+    params: { q: query },
+  });
+  return response.data.users;
+};
+
+export const addPrivateIssueMembers = async (
+  issueId: string,
+  userIds: string[]
+): Promise<{
+  success: boolean;
+  message: string;
+  addedUserIds: string[];
+  alreadyMemberUserIds: string[];
+}> => {
+  const response = await axiosInstance.post<{
+    success: boolean;
+    message: string;
+    addedUserIds: string[];
+    alreadyMemberUserIds: string[];
+  }>(`/private-issues/${issueId}/members`, { userIds });
   return response.data;
 };
 
