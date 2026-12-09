@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { Wallet, ArrowDownLeft, Loader2, Info } from "lucide-react";
 import toast from "react-hot-toast";
+import ProviderLayout from "../components/workspace/ProviderLayout";
 import {
   providerExecutionService,
   type ProviderWalletData,
@@ -40,6 +41,7 @@ export const ProviderWalletPage: React.FC = () => {
     }).format(paise / 100);
 
   return (
+    <ProviderLayout>
     <div className="space-y-6">
       <div>
         <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
@@ -151,5 +153,6 @@ export const ProviderWalletPage: React.FC = () => {
         </>
       )}
     </div>
+    </ProviderLayout>
   );
 };

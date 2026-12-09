@@ -181,6 +181,14 @@ router.post(
 
 // Provider execution & wallet lifecycle
 router.get(
+  "/noc-issues",
+  authenticate,
+  requireActiveMode("SERVICE_PROVIDER"),
+  requireActiveProvider,
+  executionController.getNocIssues.bind(executionController),
+);
+
+router.get(
   "/assigned-work",
   authenticate,
   requireActiveMode("SERVICE_PROVIDER"),
