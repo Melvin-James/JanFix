@@ -17,6 +17,7 @@ import {
   retryDonationPayment,
   getDonationStatus,
 } from "../services/donationService";
+import toast from "react-hot-toast";
 import { StripeCheckoutForm } from "./StripeCheckoutForm";
 import { stripePromise } from "../utils/stripe";
 
@@ -48,7 +49,6 @@ export const DonateModal: React.FC<DonateModalProps> = ({
   const [selectedRupees, setSelectedRupees] = useState<number>(500);
   const [customRupees, setCustomRupees] = useState<string>("");
   const [isAnonymous, setIsAnonymous] = useState<boolean>(false);
-  const [message, setMessage] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [isRetrying, setIsRetrying] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -74,6 +74,30 @@ export const DonateModal: React.FC<DonateModalProps> = ({
     };
   }, []);
 
+  // Lock background page scroll while modal is open
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen]);
+
+  const remainingRupees = Math.max(0, fundingTargetRupees - amountRaisedRupees);
+
+  // Ensure default selected preset does not exceed remaining target
+  useEffect(() => {
+    if (fundingTargetRupees > 0 && remainingRupees > 0 && selectedRupees > remainingRupees) {
+      const validPresets = PRESET_AMOUNTS.filter((amt) => amt <= remainingRupees);
+      if (validPresets.length > 0) {
+        setSelectedRupees(validPresets[validPresets.length - 1]);
+      } else {
+        setSelectedRupees(remainingRupees);
+      }
+    }
+  }, [fundingTargetRupees, remainingRupees, selectedRupees]);
+
   if (!isOpen) return null;
 
   const currentAmountRupees = customRupees
@@ -88,9 +112,10 @@ export const DonateModal: React.FC<DonateModalProps> = ({
     }).format(val);
   };
 
-  const remainingRupees = Math.max(0, fundingTargetRupees - amountRaisedRupees);
-
   const handlePresetSelect = (amount: number) => {
+    if (fundingTargetRupees > 0 && amount > remainingRupees) {
+      return;
+    }
     setSelectedRupees(amount);
     setCustomRupees("");
     setErrorMessage(null);
@@ -103,8 +128,22 @@ export const DonateModal: React.FC<DonateModalProps> = ({
   };
 
   const handleProceedToPayment = async () => {
+    if (fundingTargetRupees > 0 && remainingRupees <= 0) {
+      const msg = "The funding target for this issue has already been reached.";
+      setErrorMessage(msg);
+      toast.error(msg);
+      return;
+    }
+
     if (currentAmountRupees < 1) {
       setErrorMessage("Please enter an amount of at least ₹1.00.");
+      return;
+    }
+
+    if (fundingTargetRupees > 0 && currentAmountRupees > remainingRupees) {
+      const msg = `Oops! We only need ${formatINR(remainingRupees)} more to reach our fundraising target. Please enter an amount within the remaining target.`;
+      setErrorMessage(msg);
+      toast.error(msg);
       return;
     }
 
@@ -118,7 +157,6 @@ export const DonateModal: React.FC<DonateModalProps> = ({
         issueId,
         amountPaise,
         isAnonymous,
-        message: message.trim() ? message.trim() : undefined,
       });
 
       setActiveDonationId(session.donationId);
@@ -132,6 +170,7 @@ export const DonateModal: React.FC<DonateModalProps> = ({
         error?.message ||
         "Failed to initialize payment session. Please try again.";
       setErrorMessage(msg);
+      toast.error(msg);
     } finally {
       setIsSubmitting(false);
     }
@@ -293,7 +332,7 @@ export const DonateModal: React.FC<DonateModalProps> = ({
         </div>
 
         {/* Content Body */}
-        <div className="p-6 overflow-y-auto space-y-5">
+        <div className="p-6 overflow-y-auto scrollbar-hide space-y-5">
           {step === "AMOUNT" && (
             <div className="space-y-5">
               {/* Context Summary */}
@@ -332,20 +371,26 @@ export const DonateModal: React.FC<DonateModalProps> = ({
                   Select Donation Amount:
                 </label>
                 <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-                  {PRESET_AMOUNTS.map((amt) => (
-                    <button
-                      key={amt}
-                      type="button"
-                      onClick={() => handlePresetSelect(amt)}
-                      className={`py-2 px-3 rounded-lg border text-sm font-semibold transition-all cursor-pointer ${
-                        selectedRupees === amt && !customRupees
-                          ? "border-emerald-600 bg-emerald-50 text-emerald-800 ring-2 ring-emerald-500/20"
-                          : "border-slate-200 text-slate-700 hover:bg-slate-50"
-                      }`}
-                    >
-                      ₹{amt}
-                    </button>
-                  ))}
+                  {PRESET_AMOUNTS.map((amt) => {
+                    const isDisabled = fundingTargetRupees > 0 && amt > remainingRupees;
+                    return (
+                      <button
+                        key={amt}
+                        type="button"
+                        disabled={isDisabled}
+                        onClick={() => handlePresetSelect(amt)}
+                        className={`py-2 px-3 rounded-lg border text-sm font-semibold transition-all ${
+                          isDisabled
+                            ? "border-slate-100 bg-slate-50 text-slate-300 cursor-not-allowed"
+                            : selectedRupees === amt && !customRupees
+                            ? "border-emerald-600 bg-emerald-50 text-emerald-800 ring-2 ring-emerald-500/20 cursor-pointer"
+                            : "border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        }`}
+                      >
+                        ₹{amt}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -386,21 +431,6 @@ export const DonateModal: React.FC<DonateModalProps> = ({
                   </p>
                 </div>
               </label>
-
-              {/* Encouragement message */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-slate-700">
-                  Encouraging Message (Optional):
-                </label>
-                <textarea
-                  rows={2}
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  maxLength={500}
-                  placeholder="Leave a word of encouragement for the community..."
-                  className="block w-full rounded-lg border border-slate-200 p-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 focus:outline-hidden"
-                />
-              </div>
 
               {/* Action Button */}
               <div className="pt-2">

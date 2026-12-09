@@ -6,7 +6,6 @@ export interface PublicDonorDTO {
   amountPaise: number;
   createdAt: Date;
   isAnonymous: boolean;
-  message?: string | undefined;
 }
 
 export interface IssueDonationsResponseDTO {

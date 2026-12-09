@@ -13,7 +13,6 @@ export interface Donation {
   paymentProvider: PaymentProvider;
   stripePaymentIntentId?: string | undefined;
   isAnonymous: boolean;
-  message?: string | undefined;
   failureReason?: string | undefined;
   paidAt?: Date | undefined;
   createdAt: Date;

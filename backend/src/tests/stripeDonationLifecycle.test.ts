@@ -241,7 +241,6 @@ async function runStripeDonationTests() {
       issueId: issue1Id.toString(),
       amountPaise: 50000,
       isAnonymous: false,
-      message: "Happy to support our neighborhood road repair!",
     });
 
     assert(intentResult1.donationId);

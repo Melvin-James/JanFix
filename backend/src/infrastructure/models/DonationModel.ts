@@ -13,7 +13,6 @@ export interface DonationDocument extends Document<Types.ObjectId> {
   paymentProvider: PaymentProvider;
   stripePaymentIntentId?: string;
   isAnonymous: boolean;
-  message?: string;
   failureReason?: string;
   paidAt?: Date;
   createdAt: Date;
@@ -80,11 +79,6 @@ const donationSchema = new Schema<DonationDocument>(
       default: false,
       required: true,
     },
-    message: {
-      type: String,
-      trim: true,
-      maxlength: 500,
-    },
     failureReason: {
       type: String,
       trim: true,
@@ -102,5 +96,14 @@ const donationSchema = new Schema<DonationDocument>(
 // Indexes
 donationSchema.index({ issueId: 1, status: 1, createdAt: -1 });
 donationSchema.index({ userId: 1, createdAt: -1 });
+donationSchema.index(
+  { issueId: 1, userId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      status: { $in: [DonationStatus.PENDING, DonationStatus.PROCESSING] },
+    },
+  }
+);
 
 export const DonationModel = model<DonationDocument>("Donation", donationSchema);
