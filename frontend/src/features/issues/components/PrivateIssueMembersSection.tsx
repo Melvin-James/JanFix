@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import { Users, UserPlus, Search, X, Loader2, Check, Lock } from "lucide-react";
 import toast from "react-hot-toast";
 import {
@@ -185,17 +186,9 @@ export const PrivateIssueMembersSection: React.FC<PrivateIssueMembersSectionProp
                 key={m.id}
                 className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 shadow-2xs"
               >
-                {m.profileImage ? (
-                  <img
-                    src={m.profileImage}
-                    alt={m.fullName}
-                    className="h-5 w-5 rounded-full object-cover"
-                  />
-                ) : (
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-amber-100 text-[10px] font-bold text-amber-800">
-                    {m.fullName.charAt(0).toUpperCase()}
-                  </span>
-                )}
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-amber-100 text-[10px] font-bold text-amber-800">
+                  {(m.fullName?.trim().charAt(0) || "U").toUpperCase()}
+                </span>
                 <span>{m.fullName}</span>
               </div>
             ))}
@@ -204,13 +197,14 @@ export const PrivateIssueMembersSection: React.FC<PrivateIssueMembersSectionProp
       </div>
 
       {/* Add Members Modal */}
-      {isModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="add-members-title"
-        >
+      {isModalOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 w-screen h-dvh z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-members-title"
+          >
           <div
             className="relative w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-slate-100 overflow-hidden"
             onClick={(e) => e.stopPropagation()}
@@ -336,7 +330,8 @@ export const PrivateIssueMembersSection: React.FC<PrivateIssueMembersSectionProp
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

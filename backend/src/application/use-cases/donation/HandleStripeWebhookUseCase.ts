@@ -193,11 +193,16 @@ export class HandleStripeWebhookUseCase {
       );
 
       if (updated) {
+        const shouldReleaseReservation =
+          donation.status === DonationStatus.PENDING ||
+          donation.status === DonationStatus.PROCESSING;
+
         // Only increment funding if this execution actually transitioned the record
         await this._issueRepository.incrementRaisedAmount(
           donation.issueId,
           donation.amountPaise,
-          session
+          session,
+          shouldReleaseReservation ? donation.amountPaise : 0
         );
 
         logger.info(
@@ -238,12 +243,23 @@ export class HandleStripeWebhookUseCase {
     const failureReason =
       paymentIntent.last_payment_error?.message || "Payment processing failed";
 
-    await this._donationRepository.updateStatusIfNotSucceeded(
+    const updated = await this._donationRepository.updateStatusIfNotSucceeded(
       donation.id,
       paymentIntent.id,
       DonationStatus.FAILED,
       { failureReason }
     );
+
+    if (
+      updated &&
+      (donation.status === DonationStatus.PENDING ||
+        donation.status === DonationStatus.PROCESSING)
+    ) {
+      await this._issueRepository.releaseReservedFunding(
+        donation.issueId,
+        donation.amountPaise
+      );
+    }
 
     logger.warn(`Donation ${donation.id} marked as FAILED: ${failureReason}`);
   }
@@ -261,12 +277,23 @@ export class HandleStripeWebhookUseCase {
       return;
     }
 
-    await this._donationRepository.updateStatusIfNotSucceeded(
+    const updated = await this._donationRepository.updateStatusIfNotSucceeded(
       donation.id,
       paymentIntent.id,
       DonationStatus.CANCELED,
       { failureReason: "Payment was canceled by user or expired." }
     );
+
+    if (
+      updated &&
+      (donation.status === DonationStatus.PENDING ||
+        donation.status === DonationStatus.PROCESSING)
+    ) {
+      await this._issueRepository.releaseReservedFunding(
+        donation.issueId,
+        donation.amountPaise
+      );
+    }
 
     logger.info(`Donation ${donation.id} marked as CANCELED`);
   }

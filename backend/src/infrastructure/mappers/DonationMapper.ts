@@ -17,7 +17,6 @@ export class DonationMapper {
       paymentProvider: d.paymentProvider,
       stripePaymentIntentId: d.stripePaymentIntentId ?? undefined,
       isAnonymous: d.isAnonymous,
-      message: d.message ?? undefined,
       failureReason: d.failureReason ?? undefined,
       paidAt: d.paidAt ?? undefined,
       createdAt: d.createdAt,

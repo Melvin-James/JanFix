@@ -2,7 +2,6 @@ export interface CreateDonationIntentRequest {
   issueId: string;
   amountPaise: number;
   isAnonymous?: boolean;
-  message?: string;
 }
 
 export interface CreateDonationIntentResponse {
@@ -29,7 +28,6 @@ export interface PublicDonor {
   amountPaise: number;
   createdAt: string;
   isAnonymous: boolean;
-  message?: string;
 }
 
 export interface IssueDonationsResponse {

@@ -53,4 +53,10 @@ export class StripeService {
   ): Promise<Stripe.PaymentIntent> {
     return await this._stripe.paymentIntents.retrieve(paymentIntentId);
   }
+
+  async cancelPaymentIntent(
+    paymentIntentId: string
+  ): Promise<Stripe.PaymentIntent> {
+    return await this._stripe.paymentIntents.cancel(paymentIntentId);
+  }
 }
