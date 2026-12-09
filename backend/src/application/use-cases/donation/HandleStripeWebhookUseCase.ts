@@ -198,12 +198,34 @@ export class HandleStripeWebhookUseCase {
           donation.status === DonationStatus.PROCESSING;
 
         // Only increment funding if this execution actually transitioned the record
-        await this._issueRepository.incrementRaisedAmount(
+        const updatedIssue = await this._issueRepository.incrementRaisedAmount(
           donation.issueId,
           donation.amountPaise,
           session,
           shouldReleaseReservation ? donation.amountPaise : 0
         );
+
+        // If goal reached, transition FUNDRAISING -> GOAL_REACHED atomically in the same transaction
+        if (
+          updatedIssue &&
+          updatedIssue.status === "FUNDRAISING" &&
+          updatedIssue.fundingSnapshot &&
+          updatedIssue.fundingSnapshot.fundingTargetPaise > 0 &&
+          updatedIssue.fundingSnapshot.amountRaisedPaise >=
+            updatedIssue.fundingSnapshot.fundingTargetPaise
+        ) {
+          await this._issueRepository.updateStatusIfEligible(
+            donation.issueId,
+            "FUNDRAISING" as never,
+            {
+              status: "GOAL_REACHED" as never,
+              goalReachedAt: new Date(),
+            } as never
+          );
+          logger.info(
+            `Issue ${donation.issueId} reached its funding target and transitioned to GOAL_REACHED.`
+          );
+        }
 
         logger.info(
           `Successfully processed donation ${donation.id} for issue ${donation.issueId} (+${donation.amountPaise} paise) via atomic transaction.`

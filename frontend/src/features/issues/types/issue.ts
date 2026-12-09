@@ -6,10 +6,13 @@ export type IssueStatus =
   | "REPORTED"
   | "VERIFIED"
   | "REJECTED"
+  | "PERMISSION_PENDING"
   | "FUNDRAISING"
+  | "GOAL_REACHED"
   | "PLANNED"
   | "ONGOING"
-  | "COMPLETED";
+  | "COMPLETED"
+  | "RESOLVED";
 
 export interface Coordinates {
   latitude: number;

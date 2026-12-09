@@ -1,0 +1,320 @@
+import type { Request, Response, NextFunction } from "express";
+import { Types } from "mongoose";
+import { HttpStatusCode } from "../../../shared/enums/HttpStatusCode.ts";
+import { sendSuccess, sendError } from "../../../shared/utils/ApiResponse.ts";
+import { IssueRepository } from "../../../infrastructure/repositories/IssueRepository.ts";
+import { ProposalRepository } from "../../../infrastructure/repositories/ProposalRepository.ts";
+import { ProviderWalletRepository } from "../../../infrastructure/repositories/ProviderWalletRepository.ts";
+import { NotificationRepository } from "../../../infrastructure/repositories/NotificationRepository.ts";
+import { PlatformReleaseSettingsRepository } from "../../../infrastructure/repositories/PlatformReleaseSettingsRepository.ts";
+import { SubmitIssuePermissionUseCase } from "../../../application/use-cases/issue/SubmitIssuePermissionUseCase.ts";
+import { ReviewIssuePermissionUseCase } from "../../../application/use-cases/issue/ReviewIssuePermissionUseCase.ts";
+import { ReleaseOperationalSupportUseCase } from "../../../application/use-cases/issue/ReleaseOperationalSupportUseCase.ts";
+import { SubmitExpectedStartDateUseCase } from "../../../application/use-cases/issue/SubmitExpectedStartDateUseCase.ts";
+import { SubmitCompletionProofUseCase } from "../../../application/use-cases/issue/SubmitCompletionProofUseCase.ts";
+import { ReviewIssueCompletionUseCase } from "../../../application/use-cases/issue/ReviewIssueCompletionUseCase.ts";
+import { IssueModel } from "../../../infrastructure/models/IssueModel.ts";
+import { ProposalModel } from "../../../infrastructure/models/ProposalModel.ts";
+import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
+import { ProposalFundingType } from "../../../domain/enums/ProposalFundingType.ts";
+import { ProposalStatus } from "../../../domain/enums/ProposalStatus.ts";
+
+const issueRepo = new IssueRepository();
+const proposalRepo = new ProposalRepository();
+const walletRepo = new ProviderWalletRepository();
+const notificationRepo = new NotificationRepository();
+const releaseSettingsRepo = new PlatformReleaseSettingsRepository();
+
+export class IssueExecutionController {
+    async submitPermission(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const userId = req.user?.userId;
+            if (!userId) {
+                sendError(res, "Unauthorized", HttpStatusCode.UNAUTHORIZED);
+                return;
+            }
+            const issueId = req.params.issueId as string;
+            const { authorityName, referenceNumber, issueDate, document } = req.body;
+
+            if (!authorityName || typeof authorityName !== "string" || !authorityName.trim()) {
+                sendError(res, "Authority name is required.", HttpStatusCode.BAD_REQUEST);
+                return;
+            }
+            if (!document || !document.url || !document.key) {
+                sendError(res, "Permission document file is required.", HttpStatusCode.BAD_REQUEST);
+                return;
+            }
+
+            const useCase = new SubmitIssuePermissionUseCase(issueRepo, proposalRepo, notificationRepo);
+            const result = await useCase.execute({
+                issueId,
+                providerUserId: userId,
+                authorityName,
+                referenceNumber,
+                issueDate: issueDate ? new Date(issueDate) : undefined,
+                document,
+            });
+
+            sendSuccess(res, result, "Permission document submitted for admin review.");
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    async reviewPermission(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const adminId = req.user?.userId;
+            if (!adminId) {
+                sendError(res, "Unauthorized", HttpStatusCode.UNAUTHORIZED);
+                return;
+            }
+            const issueId = req.params.issueId as string;
+            const { decision, rejectionReason } = req.body;
+
+            if (decision !== "APPROVE" && decision !== "REJECT") {
+                sendError(res, "Decision must be APPROVE or REJECT.", HttpStatusCode.BAD_REQUEST);
+                return;
+            }
+
+            const useCase = new ReviewIssuePermissionUseCase(issueRepo, proposalRepo, notificationRepo);
+            const result = await useCase.execute({
+                issueId,
+                adminUserId: adminId,
+                decision,
+                rejectionReason,
+            });
+
+            sendSuccess(
+                res,
+                result,
+                decision === "APPROVE"
+                    ? "Authority permission approved."
+                    : "Authority permission rejected."
+            );
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    async releaseOperationalSupport(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const adminId = req.user?.userId;
+            if (!adminId) {
+                sendError(res, "Unauthorized", HttpStatusCode.UNAUTHORIZED);
+                return;
+            }
+            const issueId = req.params.issueId as string;
+            const useCase = new ReleaseOperationalSupportUseCase(
+                issueRepo,
+                proposalRepo,
+                walletRepo,
+                notificationRepo
+            );
+            const result = await useCase.execute(issueId, adminId);
+
+            sendSuccess(res, result, "Operational support released to provider's internal JanFix wallet.");
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    async submitExpectedStartDate(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const userId = req.user?.userId;
+            if (!userId) {
+                sendError(res, "Unauthorized", HttpStatusCode.UNAUTHORIZED);
+                return;
+            }
+            const issueId = req.params.issueId as string;
+            const { expectedStartDate } = req.body;
+            if (!expectedStartDate) {
+                sendError(res, "Expected start date is required.", HttpStatusCode.BAD_REQUEST);
+                return;
+            }
+
+            const useCase = new SubmitExpectedStartDateUseCase(issueRepo, proposalRepo, notificationRepo);
+            const result = await useCase.execute(issueId, userId, new Date(expectedStartDate));
+
+            sendSuccess(res, result, "Expected start date submitted; issue is now PLANNED.");
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    async submitCompletionProof(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const userId = req.user?.userId;
+            if (!userId) {
+                sendError(res, "Unauthorized", HttpStatusCode.UNAUTHORIZED);
+                return;
+            }
+            const issueId = req.params.issueId as string;
+            const { proofs } = req.body;
+
+            const useCase = new SubmitCompletionProofUseCase(issueRepo, proposalRepo, notificationRepo);
+            const result = await useCase.execute(issueId, userId, proofs);
+
+            sendSuccess(res, result, "Completion proof submitted for admin verification.");
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    async reviewCompletion(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const adminId = req.user?.userId;
+            if (!adminId) {
+                sendError(res, "Unauthorized", HttpStatusCode.UNAUTHORIZED);
+                return;
+            }
+            const issueId = req.params.issueId as string;
+            const { decision, rejectionReason } = req.body;
+
+            if (decision !== "APPROVE" && decision !== "REJECT") {
+                sendError(res, "Decision must be APPROVE or REJECT.", HttpStatusCode.BAD_REQUEST);
+                return;
+            }
+
+            const useCase = new ReviewIssueCompletionUseCase(
+                issueRepo,
+                proposalRepo,
+                walletRepo,
+                notificationRepo
+            );
+            const result = await useCase.execute({
+                issueId,
+                adminUserId: adminId,
+                decision,
+                rejectionReason,
+            });
+
+            sendSuccess(
+                res,
+                result,
+                decision === "APPROVE"
+                    ? "Completion approved and issue marked RESOLVED."
+                    : "Completion proof rejected."
+            );
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    async getAssignedWork(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const userId = req.user?.userId;
+            if (!userId) {
+                sendError(res, "Unauthorized", HttpStatusCode.UNAUTHORIZED);
+                return;
+            }
+            const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
+            const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit || "10"), 10) || 10));
+            const skip = (page - 1) * limit;
+
+            const selectedProposals = await ProposalModel.find({
+                providerId: new Types.ObjectId(userId),
+                status: ProposalStatus.SELECTED,
+            })
+                .select("_id issueId")
+                .lean();
+
+            const issueIds = selectedProposals.map((p) => p.issueId);
+            if (issueIds.length === 0) {
+                sendSuccess(res, {
+                    issues: [],
+                    total: 0,
+                    page,
+                    limit,
+                    totalPages: 0,
+                }, "Assigned work fetched.");
+                return;
+            }
+
+            const query = {
+                _id: { $in: issueIds },
+                "fundingSnapshot.fundingType": ProposalFundingType.COMMUNITY_FUNDING,
+                "fundingSnapshot.operationalSupportReleasedAt": { $exists: true },
+                status: { $nin: [IssueStatus.RESOLVED, IssueStatus.COMPLETED] },
+            };
+
+            const [docs, total] = await Promise.all([
+                IssueModel.find(query)
+                    .sort({ updatedAt: -1 })
+                    .skip(skip)
+                    .limit(limit)
+                    .populate("category", "name")
+                    .lean(),
+                IssueModel.countDocuments(query),
+            ]);
+
+            sendSuccess(res, {
+                issues: docs.map((d) => ({
+                    id: d._id.toString(),
+                    title: d.title,
+                    status: d.status,
+                    categoryName: (d.category as unknown as { name?: string })?.name,
+                    location: d.location,
+                    fundingSnapshot: d.fundingSnapshot,
+                    executionDetails: d.executionDetails,
+                    createdAt: d.createdAt,
+                })),
+                total,
+                page,
+                limit,
+                totalPages: Math.ceil(total / limit),
+            }, "Assigned work fetched.");
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    async getWallet(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const userId = req.user?.userId;
+            if (!userId) {
+                sendError(res, "Unauthorized", HttpStatusCode.UNAUTHORIZED);
+                return;
+            }
+            const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
+            const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit || "15"), 10) || 15));
+
+            const [wallet, txResult] = await Promise.all([
+                walletRepo.getOrCreateWallet(userId),
+                walletRepo.getTransactionsByProvider(userId, page, limit),
+            ]);
+
+            sendSuccess(res, {
+                wallet,
+                transactions: txResult.transactions,
+                total: txResult.total,
+                page,
+                limit,
+                totalPages: Math.ceil(txResult.total / limit),
+            }, "Provider internal wallet fetched.");
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    async getReleaseSettings(_req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const settings = await releaseSettingsRepo.getReleaseSplit();
+            sendSuccess(res, settings, "Release split settings fetched.");
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    async updateReleaseSettings(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const { operationalSupportPercent, finalReleasePercent } = req.body;
+            const settings = await releaseSettingsRepo.updateReleaseSplit(
+                Number(operationalSupportPercent),
+                Number(finalReleasePercent)
+            );
+            sendSuccess(res, settings, "Release split settings updated.");
+        } catch (err) {
+            next(err);
+        }
+    }
+}
