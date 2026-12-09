@@ -317,4 +317,109 @@ export class IssueExecutionController {
             next(err);
         }
     }
+
+    async getNocIssues(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const userId = req.user?.userId;
+            if (!userId) {
+                sendError(res, "Unauthorized", HttpStatusCode.UNAUTHORIZED);
+                return;
+            }
+
+            const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
+            const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit || "10"), 10) || 10));
+            const skip = (page - 1) * limit;
+
+            const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+            const visibility = typeof req.query.visibility === "string" ? req.query.visibility : "";
+            const nocStatus = typeof req.query.nocStatus === "string" ? req.query.nocStatus : "";
+            const isCommunityIssueParam = req.query.isCommunityIssue;
+
+            const selectedProposals = await ProposalModel.find({
+                providerId: new Types.ObjectId(userId),
+                status: ProposalStatus.SELECTED,
+            })
+                .select("issueId")
+                .lean();
+
+            const issueIds = selectedProposals.map((p) => p.issueId);
+            if (issueIds.length === 0) {
+                sendSuccess(res, {
+                    issues: [],
+                    totalItems: 0,
+                    page,
+                    limit,
+                    totalPages: 0,
+                }, "NOC issues fetched.");
+                return;
+            }
+
+            const filter: Record<string, unknown> = {
+                _id: { $in: issueIds },
+            };
+
+            if (visibility === "PUBLIC" || visibility === "PRIVATE") {
+                filter.visibility = visibility;
+            }
+
+            if (isCommunityIssueParam === "true") {
+                filter.isCommunityIssue = true;
+            } else if (isCommunityIssueParam === "false") {
+                filter.isCommunityIssue = { $ne: true };
+            }
+
+            if (nocStatus === "SUBMITTED") {
+                filter["permissionReview.document.url"] = { $exists: true, $ne: "" };
+            } else if (nocStatus === "NOT_SUBMITTED") {
+                filter.$or = [
+                    { permissionReview: { $exists: false } },
+                    { "permissionReview.document.url": { $exists: false } },
+                    { "permissionReview.document.url": "" },
+                ];
+            }
+
+            if (search) {
+                const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                const regex = new RegExp(escaped, "i");
+                const searchCondition = [{ title: regex }, { description: regex }];
+                if (filter.$or) {
+                    filter.$and = [{ $or: filter.$or }, { $or: searchCondition }];
+                    delete filter.$or;
+                } else {
+                    filter.$or = searchCondition;
+                }
+            }
+
+            const [docs, totalItems] = await Promise.all([
+                IssueModel.find(filter)
+                    .sort({ proposalSelectedAt: -1, updatedAt: -1 })
+                    .skip(skip)
+                    .limit(limit)
+                    .populate("category", "name")
+                    .lean(),
+                IssueModel.countDocuments(filter),
+            ]);
+
+            sendSuccess(res, {
+                issues: docs.map((d) => ({
+                    id: d._id.toString(),
+                    title: d.title,
+                    description: d.description,
+                    categoryName: (d.category as unknown as { name?: string })?.name,
+                    location: d.location,
+                    visibility: d.visibility,
+                    isCommunityIssue: Boolean(d.isCommunityIssue),
+                    status: d.status,
+                    proposalSelectedAt: d.proposalSelectedAt,
+                    permissionReview: d.permissionReview,
+                })),
+                totalItems,
+                page,
+                limit,
+                totalPages: Math.ceil(totalItems / limit),
+            }, "NOC issues fetched.");
+        } catch (err) {
+            next(err);
+        }
+    }
 }
