@@ -5,6 +5,9 @@ import { IssueRepository } from "../../infrastructure/repositories/IssueReposito
 import { IssueInterestRepository } from "../../infrastructure/repositories/IssueInterestRepository.ts";
 import { ProposalRepository } from "../../infrastructure/repositories/ProposalRepository.ts";
 import { ProviderController } from "../controllers/provider/ProviderController.ts";
+import { IssueExecutionController } from "../controllers/issue/IssueExecutionController.ts";
+
+const executionController = new IssueExecutionController();
 import { SubmitProviderApplicationUseCase } from "../../application/use-cases/provider/SubmitProviderApplicationUseCase.ts";
 import { ResubmitProviderApplicationUseCase } from "../../application/use-cases/provider/ResubmitProviderApplicationUseCase.ts";
 import { GetProviderProfileUseCase } from "../../application/use-cases/provider/GetProviderProfileUseCase.ts";
@@ -174,6 +177,47 @@ router.post(
   requireActiveMode("SERVICE_PROVIDER"),
   requireActiveProvider,
   providerController.expressInterest,
+);
+
+// Provider execution & wallet lifecycle
+router.get(
+  "/assigned-work",
+  authenticate,
+  requireActiveMode("SERVICE_PROVIDER"),
+  requireActiveProvider,
+  executionController.getAssignedWork.bind(executionController),
+);
+
+router.get(
+  "/wallet",
+  authenticate,
+  requireActiveMode("SERVICE_PROVIDER"),
+  requireActiveProvider,
+  executionController.getWallet.bind(executionController),
+);
+
+router.post(
+  "/issues/:issueId/permission",
+  authenticate,
+  requireActiveMode("SERVICE_PROVIDER"),
+  requireActiveProvider,
+  executionController.submitPermission.bind(executionController),
+);
+
+router.post(
+  "/issues/:issueId/expected-start-date",
+  authenticate,
+  requireActiveMode("SERVICE_PROVIDER"),
+  requireActiveProvider,
+  executionController.submitExpectedStartDate.bind(executionController),
+);
+
+router.post(
+  "/issues/:issueId/completion-proof",
+  authenticate,
+  requireActiveMode("SERVICE_PROVIDER"),
+  requireActiveProvider,
+  executionController.submitCompletionProof.bind(executionController),
 );
 
 export default router;
