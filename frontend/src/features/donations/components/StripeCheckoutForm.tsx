@@ -124,7 +124,7 @@ export const StripeCheckoutForm: React.FC<StripeCheckoutFormProps> = ({
 
       {/* Stripe Payment Element container with responsive styling */}
       <div className="p-1 min-h-[220px]">
-        <PaymentElement />
+        <PaymentElement options={{ wallets: { link: "never" } }} />
       </div>
 
       <div className="flex items-center gap-2 text-xs text-slate-500 justify-center">

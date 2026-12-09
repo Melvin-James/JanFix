@@ -12,6 +12,7 @@ export interface IssueFundingSnapshot {
     platformFeePaise: number;
     fundingTargetPaise: number;
     amountRaisedPaise: number;
+    reservedAmountPaise?: number;
     selectedProposalId: string;
     selectedAt: Date;
 }

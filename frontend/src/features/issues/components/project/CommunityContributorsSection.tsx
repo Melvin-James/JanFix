@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from "react";
-import { Users, Heart, Loader2, MessageSquare, ChevronDown } from "lucide-react";
+import { Users, Heart, Loader2, ChevronDown } from "lucide-react";
 import { getIssueDonations } from "../../../donations/services/donationService";
 import type { PublicDonor } from "../../../donations/types/donationTypes";
 
@@ -172,13 +172,6 @@ export const CommunityContributorsSection: React.FC<
                     {formatINR(donor.amountPaise)}
                   </span>
                 </div>
-
-                {donor.message && (
-                  <div className="rounded-md bg-white p-2 text-xs text-slate-600 italic border border-slate-100 flex items-start gap-1.5">
-                    <MessageSquare className="h-3 w-3 text-slate-400 shrink-0 mt-0.5" />
-                    <span className="line-clamp-2">&quot;{donor.message}&quot;</span>
-                  </div>
-                )}
               </div>
             ))}
           </div>

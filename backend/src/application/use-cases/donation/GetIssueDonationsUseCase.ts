@@ -23,7 +23,6 @@ export class GetIssueDonationsUseCase {
       amountPaise: d.amountPaise,
       createdAt: d.createdAt,
       isAnonymous: d.isAnonymous,
-      message: d.message ?? undefined,
     }));
 
     return {

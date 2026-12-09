@@ -14,6 +14,20 @@ export interface IDonationRepository {
   create(donation: Partial<Donation>, session?: ClientSession): Promise<Donation>;
   findById(id: string): Promise<Donation | null>;
   findByPaymentIntentId(paymentIntentId: string): Promise<Donation | null>;
+  findActivePendingByIssueAndUser(
+    issueId: string,
+    userId: string
+  ): Promise<Donation | null>;
+  updatePendingDonation(
+    id: string,
+    updates: {
+      amountPaise?: number;
+      isAnonymous?: boolean;
+      stripePaymentIntentId?: string;
+      status?: DonationStatus;
+    },
+    session?: ClientSession
+  ): Promise<Donation | null>;
   updateStatus(
     id: string,
     status: DonationStatus,

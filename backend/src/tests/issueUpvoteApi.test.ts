@@ -71,6 +71,8 @@ async function runTests() {
         update: async () => { throw new Error("Not implemented"); },
         updateStatusIfEligible: async () => { throw new Error("Not implemented"); },
         incrementRaisedAmount: async () => { throw new Error("Not implemented"); },
+        reserveFunding: async () => { throw new Error("Not implemented"); },
+        releaseReservedFunding: async () => { throw new Error("Not implemented"); },
     };
 
     // -------------------------------------------------------------

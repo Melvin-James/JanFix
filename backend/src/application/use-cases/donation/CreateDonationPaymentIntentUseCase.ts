@@ -27,9 +27,9 @@ export class CreateDonationPaymentIntentUseCase {
     userId: string,
     input: CreateDonationIntentInput
   ): Promise<CreateDonationIntentResult> {
-    const { issueId, amountPaise, isAnonymous = false, message } = input;
+    const { issueId, amountPaise, isAnonymous = false } = input;
 
-    if (!amountPaise || amountPaise < 100) {
+    if (!Number.isInteger(amountPaise) || amountPaise < 100) {
       throw new ApiError(
         HttpStatusCode.BAD_REQUEST,
         "Minimum donation amount is ₹1.00 (100 paise)."
@@ -63,9 +63,17 @@ export class CreateDonationPaymentIntentUseCase {
     }
 
     const amountRaised = issue.fundingSnapshot.amountRaisedPaise || 0;
+    const reservedAmount = issue.fundingSnapshot.reservedAmountPaise || 0;
     const targetAmount = issue.fundingSnapshot.fundingTargetPaise || 0;
 
-    if (targetAmount > 0 && amountRaised >= targetAmount) {
+    if (targetAmount <= 0) {
+      throw new ApiError(
+        HttpStatusCode.BAD_REQUEST,
+        "This project does not have a valid fundraising target."
+      );
+    }
+
+    if (amountRaised >= targetAmount) {
       throw new ApiError(
         HttpStatusCode.BAD_REQUEST,
         "The funding target for this issue has already been achieved."
@@ -80,19 +88,229 @@ export class CreateDonationPaymentIntentUseCase {
     const authoritativeDonorName = user.fullName?.trim() || "Community Contributor";
     const donorEmail = user.email;
 
-    // Create a pending donation in the database first
-    const pendingDonation = await this._donationRepository.create({
-      issueId: issue.id,
-      userId: user.id,
-      donorName: authoritativeDonorName,
-      donorEmail,
-      amountPaise,
-      currency: "inr",
-      status: DonationStatus.PENDING,
-      paymentProvider: PaymentProvider.STRIPE,
-      isAnonymous,
-      message: message?.trim() ?? undefined,
-    });
+    // Check for an existing active PENDING or PROCESSING donation for this user & issue
+    const existingPending =
+      await this._donationRepository.findActivePendingByIssueAndUser(
+        issue.id,
+        user.id
+      );
+
+    if (existingPending) {
+      if (existingPending.status === DonationStatus.PROCESSING) {
+        throw new ApiError(
+          HttpStatusCode.CONFLICT,
+          "Your previous payment is currently processing. Please wait for confirmation."
+        );
+      }
+
+      // Case A: Same amount & existing PaymentIntent -> try to reuse
+      if (
+        existingPending.amountPaise === amountPaise &&
+        existingPending.stripePaymentIntentId
+      ) {
+        const pi = await this._stripeService.retrievePaymentIntent(
+          existingPending.stripePaymentIntentId
+        );
+
+        if (pi.status === "processing") {
+          await this._donationRepository.updatePendingDonation(
+            existingPending.id,
+            { status: DonationStatus.PROCESSING }
+          );
+          throw new ApiError(
+            HttpStatusCode.CONFLICT,
+            "Your previous payment is currently processing. Please wait for confirmation."
+          );
+        }
+
+        if (pi.status === "succeeded") {
+          throw new ApiError(
+            HttpStatusCode.CONFLICT,
+            "Your previous payment has already succeeded. Please refresh the page."
+          );
+        }
+
+        if (
+          (pi.status === "requires_payment_method" ||
+            pi.status === "requires_action" ||
+            pi.status === "requires_confirmation") &&
+          pi.amount === amountPaise &&
+          pi.client_secret
+        ) {
+          if (existingPending.isAnonymous !== isAnonymous) {
+            await this._donationRepository.updatePendingDonation(
+              existingPending.id,
+              { isAnonymous }
+            );
+          }
+
+          return {
+            donationId: existingPending.id,
+            paymentIntentId: pi.id,
+            clientSecret: pi.client_secret,
+            amountPaise,
+            currency: existingPending.currency,
+          };
+        }
+      }
+
+      // Case B: Different amount or unusable PaymentIntent -> safely replace PI
+      if (existingPending.stripePaymentIntentId) {
+        try {
+          const oldPi = await this._stripeService.retrievePaymentIntent(
+            existingPending.stripePaymentIntentId
+          );
+
+          if (oldPi.status === "processing") {
+            await this._donationRepository.updatePendingDonation(
+              existingPending.id,
+              { status: DonationStatus.PROCESSING }
+            );
+            throw new ApiError(
+              HttpStatusCode.CONFLICT,
+              "Your previous payment is currently processing. Please wait for confirmation."
+            );
+          }
+
+          if (oldPi.status === "succeeded") {
+            throw new ApiError(
+              HttpStatusCode.CONFLICT,
+              "Your previous payment has already succeeded. Please refresh the page."
+            );
+          }
+
+          if (
+            oldPi.status === "requires_payment_method" ||
+            oldPi.status === "requires_action" ||
+            oldPi.status === "requires_confirmation"
+          ) {
+            await this._stripeService.cancelPaymentIntent(oldPi.id);
+          }
+        } catch (err) {
+          if (err instanceof ApiError) throw err;
+          // If Stripe says already canceled, proceed safely
+        }
+      }
+
+      const deltaPaise = amountPaise - existingPending.amountPaise;
+      if (deltaPaise !== 0) {
+        const reserved = await this._issueRepository.reserveFunding(
+          issue.id,
+          deltaPaise
+        );
+        if (!reserved) {
+          const latestIssue = await this._issueRepository.findById(issue.id);
+          const latestRaised = latestIssue?.fundingSnapshot?.amountRaisedPaise || 0;
+          const latestReserved = latestIssue?.fundingSnapshot?.reservedAmountPaise || 0;
+          const availablePaise = Math.max(
+            0,
+            targetAmount - latestRaised - (latestReserved - existingPending.amountPaise)
+          );
+          const availableRupees = Math.floor(availablePaise / 100);
+          throw new ApiError(
+            HttpStatusCode.BAD_REQUEST,
+            availableRupees > 0
+              ? `Oops! We only need ₹${availableRupees.toLocaleString("en-IN")} more to reach our fundraising target. Please enter an amount within the remaining target.`
+              : "The funding target for this issue has already been achieved."
+          );
+        }
+      }
+
+      const idempotencyKey = `don_rep_${existingPending.id}_${amountPaise}_${Date.now()}`;
+      const newPi = await this._stripeService.createPaymentIntent({
+        amountPaise,
+        currency: "inr",
+        metadata: {
+          donationId: existingPending.id,
+          issueId: issue.id,
+          userId: user.id,
+          isAnonymous: String(isAnonymous),
+        },
+        idempotencyKey,
+      });
+
+      if (!newPi.client_secret) {
+        throw new ApiError(
+          HttpStatusCode.INTERNAL_SERVER_ERROR,
+          "Failed to initialize Stripe payment session."
+        );
+      }
+
+      await this._donationRepository.updatePendingDonation(existingPending.id, {
+        amountPaise,
+        isAnonymous,
+        stripePaymentIntentId: newPi.id,
+        status: DonationStatus.PENDING,
+      });
+
+      return {
+        donationId: existingPending.id,
+        paymentIntentId: newPi.id,
+        clientSecret: newPi.client_secret,
+        amountPaise,
+        currency: "inr",
+      };
+    }
+
+    // No existing active pending donation: atomically reserve funding first
+    const availableBefore = Math.max(0, targetAmount - amountRaised - reservedAmount);
+    if (amountPaise > availableBefore) {
+      const availableRupees = Math.floor(availableBefore / 100);
+      throw new ApiError(
+        HttpStatusCode.BAD_REQUEST,
+        availableRupees > 0
+          ? `Oops! We only need ₹${availableRupees.toLocaleString("en-IN")} more to reach our fundraising target. Please enter an amount within the remaining target.`
+          : "The funding target for this issue has already been achieved."
+      );
+    }
+
+    const reserved = await this._issueRepository.reserveFunding(
+      issue.id,
+      amountPaise
+    );
+    if (!reserved) {
+      const latestIssue = await this._issueRepository.findById(issue.id);
+      const latestRaised = latestIssue?.fundingSnapshot?.amountRaisedPaise || 0;
+      const latestReserved = latestIssue?.fundingSnapshot?.reservedAmountPaise || 0;
+      const latestAvailablePaise = Math.max(
+        0,
+        targetAmount - latestRaised - latestReserved
+      );
+      const latestAvailableRupees = Math.floor(latestAvailablePaise / 100);
+      throw new ApiError(
+        HttpStatusCode.BAD_REQUEST,
+        latestAvailableRupees > 0
+          ? `Oops! We only need ₹${latestAvailableRupees.toLocaleString("en-IN")} more to reach our fundraising target. Please enter an amount within the remaining target.`
+          : "The funding target for this issue has already been achieved."
+      );
+    }
+
+    // Create a pending donation in the database
+    let pendingDonation;
+    try {
+      pendingDonation = await this._donationRepository.create({
+        issueId: issue.id,
+        userId: user.id,
+        donorName: authoritativeDonorName,
+        donorEmail,
+        amountPaise,
+        currency: "inr",
+        status: DonationStatus.PENDING,
+        paymentProvider: PaymentProvider.STRIPE,
+        isAnonymous,
+      });
+    } catch (err: unknown) {
+      // Release reservation if creation failed (e.g. concurrent duplicate E11000)
+      await this._issueRepository.releaseReservedFunding(issue.id, amountPaise);
+      const mongoErr = err as { code?: number };
+      if (mongoErr?.code === 11000) {
+        throw new ApiError(
+          HttpStatusCode.CONFLICT,
+          "A pending contribution is already in progress. Please retry."
+        );
+      }
+      throw err;
+    }
 
     // Create Stripe PaymentIntent with metadata linking to donation & issue
     const idempotencyKey = `don_${pendingDonation.id}_${Date.now()}`;

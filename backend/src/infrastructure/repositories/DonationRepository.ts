@@ -24,7 +24,6 @@ export class DonationRepository implements IDonationRepository {
       paymentProvider: donation.paymentProvider,
       stripePaymentIntentId: donation.stripePaymentIntentId ?? undefined,
       isAnonymous: donation.isAnonymous ?? false,
-      message: donation.message ?? undefined,
       failureReason: donation.failureReason ?? undefined,
       paidAt: donation.paidAt ?? undefined,
     };
@@ -42,6 +41,58 @@ export class DonationRepository implements IDonationRepository {
 
   async findByPaymentIntentId(paymentIntentId: string): Promise<Donation | null> {
     const doc = await DonationModel.findOne({ stripePaymentIntentId: paymentIntentId });
+    return doc ? DonationMapper.toEntity(doc) : null;
+  }
+
+  async findActivePendingByIssueAndUser(
+    issueId: string,
+    userId: string
+  ): Promise<Donation | null> {
+    if (!Types.ObjectId.isValid(issueId) || !Types.ObjectId.isValid(userId)) {
+      return null;
+    }
+    const doc = await DonationModel.findOne({
+      issueId: new Types.ObjectId(issueId),
+      userId: new Types.ObjectId(userId),
+      status: { $in: [DonationStatus.PENDING, DonationStatus.PROCESSING] },
+    });
+    return doc ? DonationMapper.toEntity(doc) : null;
+  }
+
+  async updatePendingDonation(
+    id: string,
+    updates: {
+      amountPaise?: number;
+      isAnonymous?: boolean;
+      stripePaymentIntentId?: string;
+      status?: DonationStatus;
+    },
+    session?: ClientSession
+  ): Promise<Donation | null> {
+    if (!Types.ObjectId.isValid(id)) return null;
+
+    const setFields: Record<string, unknown> = {};
+    if (updates.amountPaise !== undefined) setFields.amountPaise = updates.amountPaise;
+    if (updates.isAnonymous !== undefined) setFields.isAnonymous = updates.isAnonymous;
+    if (updates.stripePaymentIntentId !== undefined) {
+      setFields.stripePaymentIntentId = updates.stripePaymentIntentId;
+    }
+    if (updates.status !== undefined) setFields.status = updates.status;
+
+    const options: QueryOptions = { returnDocument: "after" };
+    if (session) {
+      options.session = session;
+    }
+
+    const doc = await DonationModel.findOneAndUpdate(
+      {
+        _id: new Types.ObjectId(id),
+        status: { $in: [DonationStatus.PENDING, DonationStatus.PROCESSING] },
+      },
+      { $set: setFields },
+      options
+    );
+
     return doc ? DonationMapper.toEntity(doc) : null;
   }
 

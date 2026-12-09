@@ -77,6 +77,17 @@ export interface IIssueRepository {
     incrementRaisedAmount(
         issueId: string,
         amountPaise: number,
+        session?: ClientSession,
+        releaseReservedPaise?: number
+    ): Promise<Issue | null>;
+    reserveFunding(
+        issueId: string,
+        deltaPaise: number,
+        session?: ClientSession
+    ): Promise<Issue | null>;
+    releaseReservedFunding(
+        issueId: string,
+        amountPaise: number,
         session?: ClientSession
     ): Promise<Issue | null>;
 }

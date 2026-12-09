@@ -501,6 +501,46 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
     async incrementRaisedAmount(
         issueId: string,
         amountPaise: number,
+        session?: ClientSession,
+        releaseReservedPaise?: number
+    ): Promise<Issue | null> {
+        if (!Types.ObjectId.isValid(issueId)) return null;
+
+        const options: QueryOptions = { returnDocument: "after" };
+        if (session) {
+            options.session = session;
+        }
+
+        const incFields: Record<string, number> = {
+            "fundingSnapshot.amountRaisedPaise": amountPaise,
+        };
+        if (releaseReservedPaise && releaseReservedPaise > 0) {
+            incFields["fundingSnapshot.reservedAmountPaise"] = -releaseReservedPaise;
+        }
+
+        const updated = await IssueModel.findByIdAndUpdate(
+            issueId,
+            {
+                $inc: incFields,
+            },
+            options
+        ).populate("category");
+
+        if (updated && updated.fundingSnapshot && (updated.fundingSnapshot.reservedAmountPaise ?? 0) < 0) {
+            await IssueModel.updateOne(
+                { _id: issueId, "fundingSnapshot.reservedAmountPaise": { $lt: 0 } },
+                { $set: { "fundingSnapshot.reservedAmountPaise": 0 } },
+                session ? { session } : undefined
+            );
+            updated.fundingSnapshot.reservedAmountPaise = 0;
+        }
+
+        return updated ? IssueMapper.toEntity(updated) : null;
+    }
+
+    async reserveFunding(
+        issueId: string,
+        deltaPaise: number,
         session?: ClientSession
     ): Promise<Issue | null> {
         if (!Types.ObjectId.isValid(issueId)) return null;
@@ -510,13 +550,75 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
             options.session = session;
         }
 
-        const updated = await IssueModel.findByIdAndUpdate(
-            issueId,
+        const filter: Record<string, unknown> = {
+            _id: issueId,
+            status: IssueStatus.FUNDRAISING,
+            "fundingSnapshot.fundingType": "COMMUNITY_FUNDING",
+        };
+
+        if (deltaPaise > 0) {
+            filter.$expr = {
+                $lte: [
+                    {
+                        $add: [
+                            { $ifNull: ["$fundingSnapshot.amountRaisedPaise", 0] },
+                            { $ifNull: ["$fundingSnapshot.reservedAmountPaise", 0] },
+                            deltaPaise,
+                        ],
+                    },
+                    "$fundingSnapshot.fundingTargetPaise",
+                ],
+            };
+        }
+
+        const updated = await IssueModel.findOneAndUpdate(
+            filter,
             {
-                $inc: { "fundingSnapshot.amountRaisedPaise": amountPaise },
+                $inc: { "fundingSnapshot.reservedAmountPaise": deltaPaise },
             },
             options
         ).populate("category");
+
+        if (updated && updated.fundingSnapshot && (updated.fundingSnapshot.reservedAmountPaise ?? 0) < 0) {
+            await IssueModel.updateOne(
+                { _id: issueId, "fundingSnapshot.reservedAmountPaise": { $lt: 0 } },
+                { $set: { "fundingSnapshot.reservedAmountPaise": 0 } },
+                session ? { session } : undefined
+            );
+            updated.fundingSnapshot.reservedAmountPaise = 0;
+        }
+
+        return updated ? IssueMapper.toEntity(updated) : null;
+    }
+
+    async releaseReservedFunding(
+        issueId: string,
+        amountPaise: number,
+        session?: ClientSession
+    ): Promise<Issue | null> {
+        if (!Types.ObjectId.isValid(issueId) || amountPaise <= 0) return null;
+
+        const options: QueryOptions = { returnDocument: "after" };
+        if (session) {
+            options.session = session;
+        }
+
+        const updated = await IssueModel.findByIdAndUpdate(
+            issueId,
+            {
+                $inc: { "fundingSnapshot.reservedAmountPaise": -amountPaise },
+            },
+            options
+        ).populate("category");
+
+        if (updated && updated.fundingSnapshot && (updated.fundingSnapshot.reservedAmountPaise ?? 0) < 0) {
+            await IssueModel.updateOne(
+                { _id: issueId, "fundingSnapshot.reservedAmountPaise": { $lt: 0 } },
+                { $set: { "fundingSnapshot.reservedAmountPaise": 0 } },
+                session ? { session } : undefined
+            );
+            updated.fundingSnapshot.reservedAmountPaise = 0;
+        }
 
         return updated ? IssueMapper.toEntity(updated) : null;
     }

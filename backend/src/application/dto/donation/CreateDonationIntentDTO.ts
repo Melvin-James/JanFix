@@ -7,14 +7,12 @@ export const createDonationIntentSchema = z.object({
     .int("Amount must be an integer in paise")
     .min(100, "Minimum donation amount is ₹1.00 (100 paise)"),
   isAnonymous: z.boolean().optional().default(false),
-  message: z.string().max(500, "Message cannot exceed 500 characters").optional(),
 });
 
 export interface CreateDonationIntentInput {
   issueId: string;
   amountPaise: number;
   isAnonymous?: boolean | undefined;
-  message?: string | undefined;
 }
 
 export interface CreateDonationIntentResult {

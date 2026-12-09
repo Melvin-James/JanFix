@@ -63,6 +63,7 @@ export class IssueMapper {
                     platformFeePaise: document.fundingSnapshot.platformFeePaise,
                     fundingTargetPaise: document.fundingSnapshot.fundingTargetPaise,
                     amountRaisedPaise: document.fundingSnapshot.amountRaisedPaise,
+                    reservedAmountPaise: document.fundingSnapshot.reservedAmountPaise ?? 0,
                     selectedProposalId: document.fundingSnapshot.selectedProposalId.toString(),
                     selectedAt: document.fundingSnapshot.selectedAt,
                 }

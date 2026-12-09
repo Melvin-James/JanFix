@@ -15,6 +15,7 @@ export interface IssueFundingSnapshotSubdocument {
     platformFeePaise: number;
     fundingTargetPaise: number;
     amountRaisedPaise: number;
+    reservedAmountPaise?: number;
     selectedProposalId: Types.ObjectId;
     selectedAt: Date;
 }
@@ -71,6 +72,10 @@ const fundingSnapshotSchema = new Schema<IssueFundingSnapshotSubdocument>(
         amountRaisedPaise: {
             type: Number,
             required: true,
+            default: 0,
+        },
+        reservedAmountPaise: {
+            type: Number,
             default: 0,
         },
         selectedProposalId: {
