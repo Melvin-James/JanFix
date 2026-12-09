@@ -10,6 +10,7 @@ import { ProposalStatus } from "../../domain/enums/ProposalStatus.ts";
 import { IssueStatus } from "../../domain/enums/IssueStatus.ts";
 import { ProposalWindowStatus } from "../../domain/enums/ProposalWindowStatus.ts";
 import { ProposalFundingType } from "../../domain/enums/ProposalFundingType.ts";
+import { PlatformReleaseSettingsRepository } from "./PlatformReleaseSettingsRepository.ts";
 import { NgoParticipationMode } from "../../domain/enums/NgoParticipationMode.ts";
 
 export class ProposalSelectionRepository implements IProposalSelectionRepository {
@@ -103,26 +104,36 @@ export class ProposalSelectionRepository implements IProposalSelectionRepository
                 );
             }
 
-            let targetIssueStatus: IssueStatus;
+            const targetIssueStatus = IssueStatus.PERMISSION_PENDING;
             let providerBudgetPaise = 0;
             let platformFeeRatePercent = 0;
             let platformFeePaise = 0;
             let fundingTargetPaise = 0;
+            let operationalSupportPercent = 0;
+            let finalReleasePercent = 0;
+            let operationalSupportPaise = 0;
+            let finalReleasePaise = 0;
 
             switch(fundingType) {
                 case ProposalFundingType.NGO_OWN_FUNDING:
-                    targetIssueStatus = IssueStatus.PLANNED;
                     break;
                 
-                case ProposalFundingType.COMMUNITY_FUNDING:
-                    targetIssueStatus = IssueStatus.FUNDRAISING;
+                case ProposalFundingType.COMMUNITY_FUNDING: {
+                    const releaseSettings = await new PlatformReleaseSettingsRepository().getReleaseSplit();
                     providerBudgetPaise = proposal.totalBudgetPaise ?? 0;
                     platformFeeRatePercent = 5;
                     platformFeePaise = Math.round(
                         (providerBudgetPaise * platformFeeRatePercent) / 100
                     );
                     fundingTargetPaise = providerBudgetPaise + platformFeePaise;
+                    operationalSupportPercent = releaseSettings.operationalSupportPercent;
+                    finalReleasePercent = releaseSettings.finalReleasePercent;
+                    operationalSupportPaise = Math.round(
+                        (providerBudgetPaise * operationalSupportPercent) / 100
+                    );
+                    finalReleasePaise = providerBudgetPaise - operationalSupportPaise;
                     break;
+                }
             }
 
             const fundingSnapshot = {
@@ -132,6 +143,11 @@ export class ProposalSelectionRepository implements IProposalSelectionRepository
                 platformFeePaise,
                 fundingTargetPaise,
                 amountRaisedPaise: 0,
+                reservedAmountPaise: 0,
+                operationalSupportPercent,
+                finalReleasePercent,
+                operationalSupportPaise,
+                finalReleasePaise,
                 selectedProposalId: proposalObjectId,
                 selectedAt: serverNow,
             };
@@ -233,6 +249,10 @@ export class ProposalSelectionRepository implements IProposalSelectionRepository
                     platformFeePaise,
                     fundingTargetPaise,
                     amountRaisedPaise: 0,
+                    operationalSupportPercent,
+                    finalReleasePercent,
+                    operationalSupportPaise,
+                    finalReleasePaise,
                     selectedProposalId: updatedProposal._id.toString(),
                     selectedAt: serverNow,
                 },

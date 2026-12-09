@@ -72,6 +72,9 @@ import ProviderModeRoute from "./ProviderModeRoute";
 import UserModeRoute from "./UserModeRoute";
 import ProviderDashboardPage from "../features/provider/pages/ProviderDashboardPage";
 import ProviderIssuesPage from "../features/provider/pages/ProviderIssuesPage";
+import { ProviderAssignedWorkPage } from "../features/provider/pages/ProviderAssignedWorkPage";
+import { ProviderWalletPage } from "../features/provider/pages/ProviderWalletPage";
+import { ProviderNocManagementPage } from "../features/provider/pages/ProviderNocManagementPage";
 import ProviderActivationPage from "../features/provider/pages/ProviderActivationPage";
 import ProviderIssueDetailsPage from "../features/provider/pages/ProviderIssueDetailsPage";
 import ProviderProposalSubmissionPage from "../features/provider/pages/ProviderProposalSubmissionPage";
@@ -362,6 +365,30 @@ function AppRouter() {
           element={
             <ProviderModeRoute>
               <ProviderIssuesPage />
+            </ProviderModeRoute>
+          }
+        />
+        <Route
+          path="/provider/noc-management"
+          element={
+            <ProviderModeRoute>
+              <ProviderNocManagementPage />
+            </ProviderModeRoute>
+          }
+        />
+        <Route
+          path="/provider/assigned-work"
+          element={
+            <ProviderModeRoute>
+              <ProviderAssignedWorkPage />
+            </ProviderModeRoute>
+          }
+        />
+        <Route
+          path="/provider/wallet"
+          element={
+            <ProviderModeRoute>
+              <ProviderWalletPage />
             </ProviderModeRoute>
           }
         />

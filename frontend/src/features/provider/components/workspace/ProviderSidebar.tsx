@@ -1,9 +1,12 @@
 import { NavLink, useLocation } from "react-router-dom";
-import { LayoutDashboard, AlertCircle } from "lucide-react";
+import { LayoutDashboard, AlertCircle, Briefcase, Wallet, FileCheck } from "lucide-react";
 
 const navigation = [
   { label: "Dashboard", icon: LayoutDashboard, to: "/provider/dashboard" },
   { label: "Issues", icon: AlertCircle, to: "/provider/issues" },
+  { label: "NOC Management", icon: FileCheck, to: "/provider/noc-management" },
+  { label: "Assigned Work", icon: Briefcase, to: "/provider/assigned-work" },
+  { label: "Wallet", icon: Wallet, to: "/provider/wallet" },
 ];
 
 interface ProviderSidebarProps {

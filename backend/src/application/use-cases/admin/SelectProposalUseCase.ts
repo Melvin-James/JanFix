@@ -58,8 +58,8 @@ export class SelectProposalUseCase implements ISelectProposalUseCase {
                             notifications.push({
                                 recipientId: selectedProposal.providerId,
                                 type: NotificationType.PROPOSAL_SELECTED,
-                                title: "Your Proposal Was Selected!",
-                                message: `Congratulations! Your proposal for "${issue.title}" was selected by the moderation team.`,
+                                title: "Your Proposal Was Selected — Permission Required",
+                                message: `Congratulations! Your proposal for "${issue.title}" was selected. Please obtain and upload the official authority permission document for admin review.`,
                                 issueId,
                                 proposalId,
                                 isRead: false,
@@ -84,14 +84,11 @@ export class SelectProposalUseCase implements ISelectProposalUseCase {
 
                         // 3. Notify issue reporter
                         if (issue.createdBy) {
-                            const isNgoOwn = result.issueStatus === IssueStatus.PLANNED;
                             notifications.push({
                                 recipientId: issue.createdBy,
                                 type: NotificationType.REPORTER_PROPOSAL_SELECTED,
                                 title: "A Proposal Was Selected For Your Reported Issue",
-                                message: isNgoOwn
-                                    ? `A proposal has been selected for "${issue.title}". The project is now planned for execution by the organization!`
-                                    : `A proposal has been selected for "${issue.title}". Community fundraising is now officially open!`,
+                                message: `A proposal has been selected for "${issue.title}". Authority permission approval is now pending before the next phase begins.`,
                                 issueId,
                                 proposalId,
                                 isRead: false,

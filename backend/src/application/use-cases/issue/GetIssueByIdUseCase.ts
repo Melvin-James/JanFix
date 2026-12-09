@@ -22,71 +22,133 @@ import type { IPrivateIssueMemberRepository } from "../../../domain/interface/IP
 
 function buildTimelineEvents(issue: Issue): IssueTimelineEventDTO[] {
     const isNgoOwn = issue.fundingSnapshot?.fundingType === ProposalFundingType.NGO_OWN_FUNDING;
-    const stages: Array<{ status: IssueStatus; title: string; description: string }> = [
+    const isLegacy =
+        issue.status === IssueStatus.ONGOING || issue.status === IssueStatus.COMPLETED;
+
+    const stages: Array<{
+        status: IssueStatus;
+        title: string;
+        description: string;
+        timestamp?: Date | undefined;
+    }> = [
         {
             status: IssueStatus.REPORTED,
             title: "Issue Reported",
             description: "Civic concern submitted by community reporter.",
+            timestamp: issue.createdAt,
         },
         {
             status: IssueStatus.VERIFIED,
             title: "Verified by Moderation",
             description: "Issue reviewed, approved, and opened for provider proposals.",
-        },
-        isNgoOwn
-            ? {
-                status: IssueStatus.PLANNED,
-                title: "Execution Planned",
-                description: "Proposal selected; project scheduled for NGO execution.",
-            }
-            : {
-                status: IssueStatus.FUNDRAISING,
-                title: "Community Fundraising",
-                description: "Proposal selected; civic fundraising initiated.",
-            },
-        {
-            status: IssueStatus.ONGOING,
-            title: "Work In Progress",
-            description: "Provider actively executing the roadmap on-site.",
-        },
-        {
-            status: IssueStatus.COMPLETED,
-            title: "Civic Resolution Completed",
-            description: "All planned tasks completed and verified.",
+            timestamp: issue.proposalOpenedAt,
         },
     ];
 
+    if (isLegacy) {
+        stages.push(
+            isNgoOwn
+                ? {
+                    status: IssueStatus.PLANNED,
+                    title: "Execution Planned",
+                    description: "Proposal selected; project scheduled for NGO execution.",
+                    timestamp: issue.proposalSelectedAt,
+                }
+                : {
+                    status: IssueStatus.FUNDRAISING,
+                    title: "Community Fundraising",
+                    description: "Proposal selected; civic fundraising initiated.",
+                    timestamp: issue.proposalSelectedAt,
+                },
+            {
+                status: IssueStatus.ONGOING,
+                title: "Work In Progress",
+                description: "Provider actively executing the roadmap on-site.",
+            },
+            {
+                status: IssueStatus.COMPLETED,
+                title: "Civic Resolution Completed",
+                description: "All planned tasks completed and verified.",
+            }
+        );
+    } else if (isNgoOwn) {
+        stages.push(
+            {
+                status: IssueStatus.PERMISSION_PENDING,
+                title: "Authority Permission",
+                description: "Selected provider obtaining and submitting official authority permission.",
+                timestamp: issue.proposalSelectedAt,
+            },
+            {
+                status: IssueStatus.PLANNED,
+                title: "Execution Planned",
+                description: "Authority permission approved; project scheduled for NGO execution.",
+                timestamp: issue.permissionApprovedAt ?? issue.executionDetails?.plannedAt,
+            },
+            {
+                status: IssueStatus.RESOLVED,
+                title: "Civic Issue Resolved",
+                description: "Completion evidence verified and approved by moderation.",
+                timestamp: issue.resolvedAt,
+            }
+        );
+    } else {
+        stages.push(
+            {
+                status: IssueStatus.PERMISSION_PENDING,
+                title: "Authority Permission",
+                description: "Selected provider obtaining and submitting official authority permission.",
+                timestamp: issue.proposalSelectedAt,
+            },
+            {
+                status: IssueStatus.FUNDRAISING,
+                title: "Community Fundraising",
+                description: "Authority permission approved; community fundraising is open.",
+                timestamp: issue.permissionApprovedAt,
+            },
+            {
+                status: IssueStatus.GOAL_REACHED,
+                title: "Funding Goal Reached",
+                description: "Target funding achieved; preparing operational support release.",
+                timestamp: issue.goalReachedAt,
+            },
+            {
+                status: IssueStatus.PLANNED,
+                title: "Execution Planned",
+                description: "Operational support released and expected work-start date scheduled.",
+                timestamp: issue.executionDetails?.plannedAt,
+            },
+            {
+                status: IssueStatus.RESOLVED,
+                title: "Civic Issue Resolved",
+                description: "Completion evidence verified and approved by moderation.",
+                timestamp: issue.resolvedAt,
+            }
+        );
+    }
+
     const currentStatus = issue.status;
-    const statusIndexMap: Record<string, number> = {
-        [IssueStatus.REPORTED]: 0,
-        [IssueStatus.VERIFIED]: 1,
-        [IssueStatus.FUNDRAISING]: 2,
-        [IssueStatus.PLANNED]: 2,
-        [IssueStatus.ONGOING]: 3,
-        [IssueStatus.COMPLETED]: 4,
-    };
-    const currentIndex = statusIndexMap[currentStatus] ?? 0;
+    const currentIdx = stages.findIndex((s) => s.status === currentStatus);
 
     return stages.map((stage, idx) => {
-        let timestamp: string | undefined = undefined;
-        if (stage.status === IssueStatus.REPORTED && issue.createdAt) {
-            timestamp = issue.createdAt.toISOString();
-        } else if (stage.status === IssueStatus.VERIFIED && (issue.proposalOpenedAt || issue.updatedAt)) {
-            timestamp = (issue.proposalOpenedAt || issue.updatedAt)?.toISOString();
-        } else if (
-            (stage.status === IssueStatus.FUNDRAISING || stage.status === IssueStatus.PLANNED) &&
-            issue.proposalSelectedAt
-        ) {
-            timestamp = issue.proposalSelectedAt.toISOString();
-        }
+        const isCompleted =
+            currentStatus === IssueStatus.RESOLVED ||
+            currentStatus === IssueStatus.COMPLETED
+                ? true
+                : currentIdx >= 0
+                ? idx <= currentIdx
+                : false;
 
         return {
             status: stage.status,
             title: stage.title,
             description: stage.description,
-            timestamp,
-            isCompleted: idx < currentIndex || (idx === currentIndex && currentStatus === IssueStatus.COMPLETED),
-            isCurrent: idx === currentIndex && currentStatus !== IssueStatus.COMPLETED,
+            timestamp: stage.timestamp?.toISOString(),
+            isCompleted,
+            isCurrent:
+                idx === currentIdx &&
+                currentStatus !== IssueStatus.RESOLVED &&
+                currentStatus !== IssueStatus.COMPLETED,
         };
     });
 }

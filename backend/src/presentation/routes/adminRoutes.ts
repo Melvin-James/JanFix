@@ -76,6 +76,9 @@ import { GetProposalAISummaryUseCase } from "../../application/use-cases/admin/G
 import { ProposalSelectionRepository } from "../../infrastructure/repositories/ProposalSelectionRepository.ts";
 import { NotificationRepository } from "../../infrastructure/repositories/NotificationRepository.ts";
 import { SelectProposalUseCase } from "../../application/use-cases/admin/SelectProposalUseCase.ts";
+import { IssueExecutionController } from "../controllers/issue/IssueExecutionController.ts";
+
+const executionController = new IssueExecutionController();
 
 const router = Router();
 
@@ -446,6 +449,42 @@ router.patch(
   authenticate,
   authorizeRoles(Role.ADMIN),
   adminController.selectProposal,
+);
+
+// Admin issue permission, operational support, completion review & release settings
+router.post(
+  "/issues/:issueId/permission/review",
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  executionController.reviewPermission.bind(executionController),
+);
+
+router.post(
+  "/issues/:issueId/operational-support/release",
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  executionController.releaseOperationalSupport.bind(executionController),
+);
+
+router.post(
+  "/issues/:issueId/completion/review",
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  executionController.reviewCompletion.bind(executionController),
+);
+
+router.get(
+  "/settings/release-split",
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  executionController.getReleaseSettings.bind(executionController),
+);
+
+router.patch(
+  "/settings/release-split",
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  executionController.updateReleaseSettings.bind(executionController),
 );
 
 export default router;
