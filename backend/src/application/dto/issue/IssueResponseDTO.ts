@@ -16,6 +16,12 @@ export interface IssueFundingSnapshotDTO {
     fundingTargetRupees: number;
     amountRaisedPaise: number;
     amountRaisedRupees: number;
+    operationalSupportPercent?: number | undefined;
+    finalReleasePercent?: number | undefined;
+    operationalSupportPaise?: number | undefined;
+    finalReleasePaise?: number | undefined;
+    operationalSupportReleasedAt?: string | undefined;
+    finalReleaseCreditedAt?: string | undefined;
     selectedProposalId: string;
     selectedAt: string;
 }

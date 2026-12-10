@@ -16,6 +16,7 @@ import { ReviewIssueCompletionUseCase } from "../../../application/use-cases/iss
 import { IssueModel } from "../../../infrastructure/models/IssueModel.ts";
 import { ProposalModel } from "../../../infrastructure/models/ProposalModel.ts";
 import { S3StorageService } from "../../../infrastructure/storage/S3StorageService.ts";
+import { FundReleaseConfigurationRepository } from "../../../infrastructure/repositories/FundReleaseConfigurationRepository.ts";
 import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
 import { ProposalFundingType } from "../../../domain/enums/ProposalFundingType.ts";
 import { ProposalStatus } from "../../../domain/enums/ProposalStatus.ts";
@@ -26,6 +27,7 @@ const walletRepo = new ProviderWalletRepository();
 const notificationRepo = new NotificationRepository();
 const releaseSettingsRepo = new PlatformReleaseSettingsRepository();
 const storageService = new S3StorageService();
+const fundReleaseConfigRepo = new FundReleaseConfigurationRepository();
 
 export class IssueExecutionController {
     async submitPermission(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -300,8 +302,8 @@ export class IssueExecutionController {
 
     async getReleaseSettings(_req: Request, res: Response, next: NextFunction): Promise<void> {
         try {
-            const settings = await releaseSettingsRepo.getReleaseSplit();
-            sendSuccess(res, settings, "Release split settings fetched.");
+            const overview = await fundReleaseConfigRepo.getOverview();
+            sendSuccess(res, overview, "Release split configuration fetched.");
         } catch (err) {
             next(err);
         }
@@ -309,12 +311,20 @@ export class IssueExecutionController {
 
     async updateReleaseSettings(req: Request, res: Response, next: NextFunction): Promise<void> {
         try {
-            const { operationalSupportPercent, finalReleasePercent } = req.body;
-            const settings = await releaseSettingsRepo.updateReleaseSplit(
-                Number(operationalSupportPercent),
-                Number(finalReleasePercent)
-            );
-            sendSuccess(res, settings, "Release split settings updated.");
+            const adminId = req.user?.userId;
+            if (!adminId) {
+                sendError(res, "Unauthorized", HttpStatusCode.UNAUTHORIZED);
+                return;
+            }
+            const { operationalSupportPercent, finalReleasePercent, effectiveFrom, effectiveTo } = req.body;
+            const created = await fundReleaseConfigRepo.createVersion({
+                operationalSupportPercent: Number(operationalSupportPercent),
+                finalReleasePercent: Number(finalReleasePercent),
+                effectiveFrom: String(effectiveFrom || ""),
+                effectiveTo: String(effectiveTo || ""),
+                createdBy: adminId,
+            });
+            sendSuccess(res, created, "Fund release configuration saved.", HttpStatusCode.CREATED);
         } catch (err) {
             next(err);
         }

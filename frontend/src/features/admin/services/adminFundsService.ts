@@ -6,6 +6,11 @@ export interface JanFixFundsSummary {
   totalSuccessfulContributions: number;
   totalAmountContributedPaise: number;
   fundedIssueCount: number;
+  platformFeeCollectedPaise: number;
+  potentialPlatformFeePaise: number;
+  fundedProviderBudgetPaise: number;
+  operationalSupportCreditedPaise: number;
+  completionReleaseCreditedPaise: number;
   currency: string;
 }
 
@@ -17,6 +22,8 @@ export interface JanFixFundsIssueGroup {
   location?: string;
   status: string;
   fundingType?: string;
+  providerBudgetPaise: number;
+  platformFeePaise: number;
   amountRaisedPaise: number;
   fundingTargetPaise: number;
   successfulContributions: number;

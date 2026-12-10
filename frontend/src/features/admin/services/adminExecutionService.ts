@@ -38,6 +38,23 @@ export interface AdminNocListParams {
   isCommunityIssue?: boolean;
 }
 
+export interface FundReleaseConfigItem {
+  id: string;
+  operationalSupportPercent: number;
+  finalReleasePercent: number;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  status: "ACTIVE" | "SCHEDULED" | "EXPIRED";
+  createdAt: string;
+}
+
+export interface FundReleaseConfigOverview {
+  current: FundReleaseConfigItem | null;
+  upcoming: FundReleaseConfigItem | null;
+  latestEndDate: string | null;
+  history: FundReleaseConfigItem[];
+}
+
 export const adminExecutionService = {
   async getNocManagementList(
     params: AdminNocListParams,
@@ -102,17 +119,16 @@ export const adminExecutionService = {
 
   async getReleaseSettings() {
     const res = await axiosInstance.get("/admin/settings/release-split");
-    return res.data.data as {
-      operationalSupportPercent: number;
-      finalReleasePercent: number;
-    };
+    return res.data.data as FundReleaseConfigOverview;
   },
 
-  async updateReleaseSettings(operationalSupportPercent: number, finalReleasePercent: number) {
-    const res = await axiosInstance.patch("/admin/settings/release-split", {
-      operationalSupportPercent,
-      finalReleasePercent,
-    });
-    return res.data.data;
+  async createReleaseConfiguration(payload: {
+    operationalSupportPercent: number;
+    finalReleasePercent: number;
+    effectiveFrom: string;
+    effectiveTo: string;
+  }) {
+    const res = await axiosInstance.post("/admin/settings/release-split", payload);
+    return res.data.data as FundReleaseConfigItem;
   },
 };

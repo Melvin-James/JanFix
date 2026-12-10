@@ -10,7 +10,7 @@ import { ProposalStatus } from "../../domain/enums/ProposalStatus.ts";
 import { IssueStatus } from "../../domain/enums/IssueStatus.ts";
 import { ProposalWindowStatus } from "../../domain/enums/ProposalWindowStatus.ts";
 import { ProposalFundingType } from "../../domain/enums/ProposalFundingType.ts";
-import { PlatformReleaseSettingsRepository } from "./PlatformReleaseSettingsRepository.ts";
+import { FundReleaseConfigurationRepository } from "./FundReleaseConfigurationRepository.ts";
 import { NgoParticipationMode } from "../../domain/enums/NgoParticipationMode.ts";
 
 export class ProposalSelectionRepository implements IProposalSelectionRepository {
@@ -119,15 +119,21 @@ export class ProposalSelectionRepository implements IProposalSelectionRepository
                     break;
                 
                 case ProposalFundingType.COMMUNITY_FUNDING: {
-                    const releaseSettings = await new PlatformReleaseSettingsRepository().getReleaseSplit();
+                    const releaseConfig = await new FundReleaseConfigurationRepository().findApplicableForTimestamp(serverNow);
+                    if (!releaseConfig) {
+                        throw new ProposalSelectionError(
+                            "INVALID_STATE",
+                            "No active fund release configuration applies to the current selection date."
+                        );
+                    }
                     providerBudgetPaise = proposal.totalBudgetPaise ?? 0;
                     platformFeeRatePercent = 5;
                     platformFeePaise = Math.round(
                         (providerBudgetPaise * platformFeeRatePercent) / 100
                     );
                     fundingTargetPaise = providerBudgetPaise + platformFeePaise;
-                    operationalSupportPercent = releaseSettings.operationalSupportPercent;
-                    finalReleasePercent = releaseSettings.finalReleasePercent;
+                    operationalSupportPercent = releaseConfig.operationalSupportPercent;
+                    finalReleasePercent = releaseConfig.finalReleasePercent;
                     operationalSupportPaise = Math.round(
                         (providerBudgetPaise * operationalSupportPercent) / 100
                     );

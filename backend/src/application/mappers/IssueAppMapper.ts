@@ -36,6 +36,12 @@ export class IssueAppMapper {
                     fundingTargetRupees: issue.fundingSnapshot.fundingTargetPaise / 100,
                     amountRaisedPaise: issue.fundingSnapshot.amountRaisedPaise,
                     amountRaisedRupees: issue.fundingSnapshot.amountRaisedPaise / 100,
+                    operationalSupportPercent: issue.fundingSnapshot.operationalSupportPercent,
+                    finalReleasePercent: issue.fundingSnapshot.finalReleasePercent,
+                    operationalSupportPaise: issue.fundingSnapshot.operationalSupportPaise,
+                    finalReleasePaise: issue.fundingSnapshot.finalReleasePaise,
+                    operationalSupportReleasedAt: issue.fundingSnapshot.operationalSupportReleasedAt?.toISOString(),
+                    finalReleaseCreditedAt: issue.fundingSnapshot.finalReleaseCreditedAt?.toISOString(),
                     selectedProposalId: issue.fundingSnapshot.selectedProposalId,
                     selectedAt: issue.fundingSnapshot.selectedAt instanceof Date
                         ? issue.fundingSnapshot.selectedAt.toISOString()
