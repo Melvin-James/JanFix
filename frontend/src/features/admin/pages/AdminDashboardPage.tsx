@@ -9,6 +9,7 @@ import {
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
+import { ReleaseConfigurationSection } from "../components/ReleaseConfigurationSection";
 
 const metrics = [
   { label: "Total Reports", value: "1,248", change: "+12%", icon: FileText, tone: "text-blue-600 bg-blue-50" },
@@ -42,6 +43,8 @@ export default function AdminDashboardPage() {
           <CalendarDays className="size-4" /> Last 30 Days
         </button>
       </div>
+
+      <ReleaseConfigurationSection />
 
       <ComingSoon label="Metrics">
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="System metrics">

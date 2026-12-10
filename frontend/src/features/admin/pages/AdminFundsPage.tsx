@@ -135,38 +135,56 @@ export const AdminFundsPage: React.FC = () => {
 
       {/* Summary Metrics */}
       {summary && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
-            <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
-              Ledger Contribution Credits
-            </p>
-            <p className="text-xl font-bold text-emerald-700 mt-1 font-mono">
-              {formatINR(summary.totalContributionCreditsPaise)}
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
-            <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
-              Total Amount Contributed
-            </p>
-            <p className="text-xl font-bold text-slate-900 mt-1 font-mono">
-              {formatINR(summary.totalAmountContributedPaise)}
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
-            <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
-              Successful Contributions
-            </p>
-            <p className="text-xl font-bold text-slate-900 mt-1 font-mono">
-              {summary.totalSuccessfulContributions}
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
-            <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
-              Funded Projects
-            </p>
-            <p className="text-xl font-bold text-slate-900 mt-1 font-mono">
-              {summary.fundedIssueCount}
-            </p>
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+              <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
+                Gross Contributions Received
+              </p>
+              <p className="text-xl font-bold text-emerald-700 mt-1 font-mono">
+                {formatINR(summary.totalContributionCreditsPaise)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                {summary.totalSuccessfulContributions} contributions across {summary.fundedIssueCount} projects
+              </p>
+            </div>
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-2xs">
+              <p className="text-[11px] font-medium text-emerald-800 uppercase tracking-wider">
+                Platform Fee Collected (5%)
+              </p>
+              <p className="text-xl font-bold text-emerald-800 mt-1 font-mono">
+                {formatINR(summary.platformFeeCollectedPaise)}
+              </p>
+              <p className="text-[11px] text-emerald-700 mt-1">
+                Potential from active fundraising: {formatINR(summary.potentialPlatformFeePaise)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+              <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
+                Provider Budget (Fully Funded)
+              </p>
+              <p className="text-xl font-bold text-slate-900 mt-1 font-mono">
+                {formatINR(summary.fundedProviderBudgetPaise)}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Allocated from goal-reached projects
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+              <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
+                Provider Releases Credited
+              </p>
+              <p className="text-xl font-bold text-slate-900 mt-1 font-mono">
+                {formatINR(
+                  summary.operationalSupportCreditedPaise +
+                    summary.completionReleaseCreditedPaise
+                )}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Op: {formatINR(summary.operationalSupportCreditedPaise)} • Final:{" "}
+                {formatINR(summary.completionReleaseCreditedPaise)}
+              </p>
+            </div>
           </div>
         </div>
       )}
@@ -246,6 +264,10 @@ export const AdminFundsPage: React.FC = () => {
                         )}
                         <span>
                           {issue.successfulContributions} contributions
+                        </span>
+                        <span>•</span>
+                        <span>
+                          Budget: {formatINR(issue.providerBudgetPaise)} • Fee: {formatINR(issue.platformFeePaise)}
                         </span>
                       </div>
                     </div>

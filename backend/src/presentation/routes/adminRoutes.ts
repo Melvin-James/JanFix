@@ -503,6 +503,13 @@ router.patch(
   executionController.updateReleaseSettings.bind(executionController),
 );
 
+router.post(
+  "/settings/release-split",
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  executionController.updateReleaseSettings.bind(executionController),
+);
+
 // Admin JanFix Funds Ledger
 router.get(
   "/funds/summary",
