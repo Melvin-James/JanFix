@@ -452,6 +452,20 @@ router.patch(
 );
 
 // Admin issue permission, operational support, completion review & release settings
+router.get(
+  "/noc-management",
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  executionController.getAdminNocManagement.bind(executionController),
+);
+
+router.get(
+  "/noc-management/:issueId/document-url",
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  executionController.getAdminNocDocumentUrl.bind(executionController),
+);
+
 router.post(
   "/issues/:issueId/permission/review",
   authenticate,

@@ -15,6 +15,7 @@ import { SubmitCompletionProofUseCase } from "../../../application/use-cases/iss
 import { ReviewIssueCompletionUseCase } from "../../../application/use-cases/issue/ReviewIssueCompletionUseCase.ts";
 import { IssueModel } from "../../../infrastructure/models/IssueModel.ts";
 import { ProposalModel } from "../../../infrastructure/models/ProposalModel.ts";
+import { S3StorageService } from "../../../infrastructure/storage/S3StorageService.ts";
 import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
 import { ProposalFundingType } from "../../../domain/enums/ProposalFundingType.ts";
 import { ProposalStatus } from "../../../domain/enums/ProposalStatus.ts";
@@ -24,6 +25,7 @@ const proposalRepo = new ProposalRepository();
 const walletRepo = new ProviderWalletRepository();
 const notificationRepo = new NotificationRepository();
 const releaseSettingsRepo = new PlatformReleaseSettingsRepository();
+const storageService = new S3StorageService();
 
 export class IssueExecutionController {
     async submitPermission(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -418,6 +420,160 @@ export class IssueExecutionController {
                 limit,
                 totalPages: Math.ceil(totalItems / limit),
             }, "NOC issues fetched.");
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    async getAdminNocManagement(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
+            const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit || "10"), 10) || 10));
+            const skip = (page - 1) * limit;
+
+            const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+            const reviewStatus = typeof req.query.reviewStatus === "string" ? req.query.reviewStatus : "PENDING";
+            const visibility = typeof req.query.visibility === "string" ? req.query.visibility : "";
+            const isCommunityIssueParam = req.query.isCommunityIssue;
+
+            const filter: Record<string, unknown> = {
+                "permissionReview.document.url": { $exists: true, $ne: "" },
+            };
+
+            if (reviewStatus === "PENDING" || reviewStatus === "APPROVED" || reviewStatus === "REJECTED") {
+                filter["permissionReview.status"] = reviewStatus;
+            }
+            if (reviewStatus === "PENDING") {
+                filter.status = IssueStatus.PERMISSION_PENDING;
+            }
+
+            if (visibility === "PUBLIC" || visibility === "PRIVATE") {
+                filter.visibility = visibility;
+            }
+
+            if (isCommunityIssueParam === "true") {
+                filter.isCommunityIssue = true;
+            } else if (isCommunityIssueParam === "false") {
+                filter.isCommunityIssue = { $ne: true };
+            }
+
+            if (search) {
+                const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                const regex = new RegExp(escaped, "i");
+                filter.$or = [
+                    { title: regex },
+                    { "permissionReview.authorityName": regex },
+                ];
+            }
+
+            const [docs, totalItems] = await Promise.all([
+                IssueModel.find(filter)
+                    .sort({ "permissionReview.submittedAt": -1, updatedAt: -1 })
+                    .skip(skip)
+                    .limit(limit)
+                    .populate("category", "name")
+                    .populate({
+                        path: "selectedProposalId",
+                        select: "providerId fundingType totalBudgetPaise",
+                        populate: {
+                            path: "providerId",
+                            select: "fullName email providerProfile.providerType providerProfile.organizationName",
+                        },
+                    })
+                    .lean(),
+                IssueModel.countDocuments(filter),
+            ]);
+
+            const items = await Promise.all(
+                docs.map(async (d) => {
+                    const proposalPop = d.selectedProposalId as unknown as {
+                        _id?: Types.ObjectId;
+                        fundingType?: string;
+                        totalBudgetPaise?: number;
+                        providerId?: {
+                            _id?: Types.ObjectId;
+                            fullName?: string;
+                            email?: string;
+                            providerProfile?: {
+                                providerType?: string;
+                                organizationName?: string;
+                            };
+                        };
+                    } | null;
+
+                    let freshDocUrl = d.permissionReview?.document?.url;
+                    if (d.permissionReview?.document?.key) {
+                        try {
+                            freshDocUrl = await storageService.getPresignedUrl(
+                                d.permissionReview.document.key
+                            );
+                        } catch {
+                            // fallback to stored url
+                        }
+                    }
+
+                    return {
+                        id: d._id.toString(),
+                        title: d.title,
+                        description: d.description,
+                        imageUrl: d.images?.[0]?.url,
+                        categoryName: (d.category as unknown as { name?: string })?.name,
+                        visibility: d.visibility,
+                        isCommunityIssue: Boolean(d.isCommunityIssue),
+                        status: d.status,
+                        fundingType: d.fundingSnapshot?.fundingType ?? proposalPop?.fundingType,
+                        provider: proposalPop?.providerId
+                            ? {
+                                id: proposalPop.providerId._id?.toString(),
+                                fullName: proposalPop.providerId.fullName || "Service Provider",
+                                providerType: proposalPop.providerId.providerProfile?.providerType,
+                                organizationName: proposalPop.providerId.providerProfile?.organizationName,
+                            }
+                            : null,
+                        permissionReview: d.permissionReview
+                            ? {
+                                ...d.permissionReview,
+                                document: {
+                                    ...d.permissionReview.document,
+                                    url: freshDocUrl,
+                                },
+                            }
+                            : null,
+                    };
+                })
+            );
+
+            sendSuccess(res, {
+                items,
+                totalItems,
+                page,
+                limit,
+                totalPages: Math.ceil(totalItems / limit),
+            }, "Admin NOC management list fetched.");
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    async getAdminNocDocumentUrl(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const issueId = req.params.issueId as string;
+            if (!Types.ObjectId.isValid(issueId)) {
+                sendError(res, "Invalid issue ID.", HttpStatusCode.BAD_REQUEST);
+                return;
+            }
+
+            const issue = await IssueModel.findById(issueId)
+                .select("permissionReview.document")
+                .lean();
+
+            if (!issue?.permissionReview?.document?.key) {
+                sendError(res, "No permission document found for this issue.", HttpStatusCode.NOT_FOUND);
+                return;
+            }
+
+            const url = await storageService.getPresignedUrl(issue.permissionReview.document.key);
+            sendSuccess(res, { url }, "Fresh signed URL generated.");
         } catch (err) {
             next(err);
         }

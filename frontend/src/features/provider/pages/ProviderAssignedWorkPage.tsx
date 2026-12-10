@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { Briefcase, MapPin, Calendar, Loader2, ArrowRight } from "lucide-react";
 import toast from "react-hot-toast";
+import ProviderLayout from "../components/workspace/ProviderLayout";
 import {
   providerExecutionService,
   type AssignedWorkIssueItem,
@@ -38,6 +39,7 @@ export const ProviderAssignedWorkPage: React.FC = () => {
     }).format(paise / 100);
 
   return (
+    <ProviderLayout>
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
@@ -143,5 +145,6 @@ export const ProviderAssignedWorkPage: React.FC = () => {
         </div>
       )}
     </div>
+    </ProviderLayout>
   );
 };

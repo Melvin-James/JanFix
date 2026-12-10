@@ -4,6 +4,8 @@ import type { IDonationRepository } from "../../../domain/interface/IDonationRep
 import type { IIssueRepository } from "../../../domain/interface/IIssueRepository.ts";
 import type { StripeService } from "../../../infrastructure/services/StripeService.ts";
 import { DonationStatus } from "../../../domain/enums/DonationStatus.ts";
+import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
+import { IssueModel } from "../../../infrastructure/models/IssueModel.ts";
 import type { Donation } from "../../../domain/entities/Donation.ts";
 import logger from "../../../shared/utils/logger.ts";
 
@@ -208,19 +210,21 @@ export class HandleStripeWebhookUseCase {
         // If goal reached, transition FUNDRAISING -> GOAL_REACHED atomically in the same transaction
         if (
           updatedIssue &&
-          updatedIssue.status === "FUNDRAISING" &&
+          updatedIssue.status === IssueStatus.FUNDRAISING &&
           updatedIssue.fundingSnapshot &&
           updatedIssue.fundingSnapshot.fundingTargetPaise > 0 &&
           updatedIssue.fundingSnapshot.amountRaisedPaise >=
             updatedIssue.fundingSnapshot.fundingTargetPaise
         ) {
-          await this._issueRepository.updateStatusIfEligible(
-            donation.issueId,
-            "FUNDRAISING" as never,
+          await IssueModel.findOneAndUpdate(
+            { _id: donation.issueId, status: IssueStatus.FUNDRAISING },
             {
-              status: "GOAL_REACHED" as never,
-              goalReachedAt: new Date(),
-            } as never
+              $set: {
+                status: IssueStatus.GOAL_REACHED,
+                goalReachedAt: new Date(),
+              },
+            },
+            { session }
           );
           logger.info(
             `Issue ${donation.issueId} reached its funding target and transitioned to GOAL_REACHED.`

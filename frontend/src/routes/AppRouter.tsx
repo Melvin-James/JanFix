@@ -50,6 +50,7 @@ import UserManagementPage from "../features/admin/pages/UserManagementPage";
 
 import CategoryManagementPage from "../features/admin/pages/CategoryManagementPage";
 import AdminIssuesPage from "../features/admin/pages/AdminIssuesPage";
+import { AdminNocManagementPage } from "../features/admin/pages/AdminNocManagementPage";
 import AdminIssueDetailsPage from "../features/admin/pages/AdminIssueDetailsPage";
 import AdminProposalsPage from "../features/admin/pages/AdminProposalsPage";
 import AdminIssueProposalsPage from "../features/admin/pages/AdminIssueProposalsPage";
@@ -465,6 +466,17 @@ function AppRouter() {
             <RoleProtectedRoute allowedRoles={["ADMIN"]}>
               <AdminLayout>
                 <CategoryManagementPage />
+              </AdminLayout>
+            </RoleProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/admin/noc-management"
+          element={
+            <RoleProtectedRoute allowedRoles={["ADMIN"]}>
+              <AdminLayout>
+                <AdminNocManagementPage />
               </AdminLayout>
             </RoleProtectedRoute>
           }

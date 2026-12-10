@@ -17,6 +17,7 @@ const navigation = [
   { label: "Dashboard", icon: LayoutDashboard, to: "/admin" },
   { label: "Provider Applications", icon: FileText, to:"/admin/provider-applications" },
   { label: "Issues", icon: AlertCircle, to: "/admin/issues" },
+  { label: "NOC Management", icon: FileText, to: "/admin/noc-management" },
   { label: "Proposals", icon: ClipboardCheck, to: "/admin/proposals" },
 //   { label: "Activities", icon: Activity },
   { label: "Users", icon: Users, to:"/admin/users" },
