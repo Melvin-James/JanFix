@@ -7,13 +7,22 @@ import { DonationModel } from "../../../infrastructure/models/DonationModel.ts";
 import { IssueModel } from "../../../infrastructure/models/IssueModel.ts";
 import { DonationStatus } from "../../../domain/enums/DonationStatus.ts";
 import { ProposalFundingType } from "../../../domain/enums/ProposalFundingType.ts";
+import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
+import { ProviderWalletTransactionModel } from "../../../infrastructure/models/ProviderWalletTransactionModel.ts";
 
 const fundsRepo = new JanFixFundsRepository();
 
 export class AdminFundsController {
     async getSummary(_req: Request, res: Response, next: NextFunction): Promise<void> {
         try {
-            const [account, donationAgg, fundedIssueCount] = await Promise.all([
+            const [
+                account,
+                donationAgg,
+                fundedIssueCount,
+                collectedFeeAgg,
+                potentialFeeAgg,
+                walletTxAgg,
+            ] = await Promise.all([
                 fundsRepo.getOrCreateAccount(),
                 DonationModel.aggregate([
                     { $match: { status: DonationStatus.SUCCEEDED } },
@@ -29,12 +38,66 @@ export class AdminFundsController {
                     "fundingSnapshot.fundingType": ProposalFundingType.COMMUNITY_FUNDING,
                     "fundingSnapshot.amountRaisedPaise": { $gt: 0 },
                 }),
+                IssueModel.aggregate([
+                    {
+                        $match: {
+                            "fundingSnapshot.fundingType": ProposalFundingType.COMMUNITY_FUNDING,
+                            status: {
+                                $in: [
+                                    IssueStatus.GOAL_REACHED,
+                                    IssueStatus.PLANNED,
+                                    IssueStatus.ONGOING,
+                                    IssueStatus.COMPLETED,
+                                    IssueStatus.RESOLVED,
+                                ],
+                            },
+                        },
+                    },
+                    {
+                        $group: {
+                            _id: null,
+                            platformFeeCollectedPaise: { $sum: "$fundingSnapshot.platformFeePaise" },
+                            fundedProviderBudgetPaise: { $sum: "$fundingSnapshot.providerBudgetPaise" },
+                        },
+                    },
+                ]),
+                IssueModel.aggregate([
+                    {
+                        $match: {
+                            "fundingSnapshot.fundingType": ProposalFundingType.COMMUNITY_FUNDING,
+                            status: IssueStatus.FUNDRAISING,
+                        },
+                    },
+                    {
+                        $group: {
+                            _id: null,
+                            potentialPlatformFeePaise: { $sum: "$fundingSnapshot.platformFeePaise" },
+                        },
+                    },
+                ]),
+                ProviderWalletTransactionModel.aggregate([
+                    {
+                        $group: {
+                            _id: "$type",
+                            totalPaise: { $sum: "$amountPaise" },
+                        },
+                    },
+                ]),
             ]);
 
             const agg = donationAgg[0] || {
                 totalSuccessfulContributions: 0,
                 totalAmountContributedPaise: 0,
             };
+            const collected = collectedFeeAgg[0] || {
+                platformFeeCollectedPaise: 0,
+                fundedProviderBudgetPaise: 0,
+            };
+            const potential = potentialFeeAgg[0] || {
+                potentialPlatformFeePaise: 0,
+            };
+            const opTx = walletTxAgg.find((w) => w._id === "OPERATIONAL_SUPPORT");
+            const compTx = walletTxAgg.find((w) => w._id === "COMPLETION_RELEASE");
 
             sendSuccess(
                 res,
@@ -44,6 +107,11 @@ export class AdminFundsController {
                     totalSuccessfulContributions: agg.totalSuccessfulContributions,
                     totalAmountContributedPaise: agg.totalAmountContributedPaise,
                     fundedIssueCount,
+                    platformFeeCollectedPaise: collected.platformFeeCollectedPaise,
+                    potentialPlatformFeePaise: potential.potentialPlatformFeePaise,
+                    fundedProviderBudgetPaise: collected.fundedProviderBudgetPaise,
+                    operationalSupportCreditedPaise: opTx?.totalPaise ?? 0,
+                    completionReleaseCreditedPaise: compTx?.totalPaise ?? 0,
                     currency: account?.currency ?? "inr",
                 },
                 "JanFix Funds summary fetched."
@@ -114,6 +182,8 @@ export class AdminFundsController {
                         location: d.location?.city || d.location?.address,
                         status: d.status,
                         fundingType: d.fundingSnapshot?.fundingType,
+                        providerBudgetPaise: d.fundingSnapshot?.providerBudgetPaise ?? 0,
+                        platformFeePaise: d.fundingSnapshot?.platformFeePaise ?? 0,
                         amountRaisedPaise: d.fundingSnapshot?.amountRaisedPaise ?? 0,
                         fundingTargetPaise: d.fundingSnapshot?.fundingTargetPaise ?? 0,
                         successfulContributions: countMap.get(d._id.toString()) ?? 0,
