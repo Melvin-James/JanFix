@@ -6,6 +6,7 @@ import type { StripeService } from "../../../infrastructure/services/StripeServi
 import { DonationStatus } from "../../../domain/enums/DonationStatus.ts";
 import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
 import { IssueModel } from "../../../infrastructure/models/IssueModel.ts";
+import { JanFixFundsRepository } from "../../../infrastructure/repositories/JanFixFundsRepository.ts";
 import type { Donation } from "../../../domain/entities/Donation.ts";
 import logger from "../../../shared/utils/logger.ts";
 
@@ -13,7 +14,8 @@ export class HandleStripeWebhookUseCase {
   constructor(
     private _donationRepository: IDonationRepository,
     private _issueRepository: IIssueRepository,
-    private _stripeService: StripeService
+    private _stripeService: StripeService,
+    private _janFixFundsRepository: JanFixFundsRepository = new JanFixFundsRepository()
   ) {}
 
   async execute(
@@ -205,6 +207,19 @@ export class HandleStripeWebhookUseCase {
           donation.amountPaise,
           session,
           shouldReleaseReservation ? donation.amountPaise : 0
+        );
+
+        // Record incoming contribution in JanFix Funds Ledger within the same transaction
+        await this._janFixFundsRepository.creditContributionAtomic(
+          {
+            issueId: donation.issueId,
+            donationId: donation.id,
+            amountPaise: donation.amountPaise,
+            currency: donation.currency,
+            referenceId: paymentIntent.id,
+            description: `Contribution received via Stripe (${paymentIntent.id})`,
+          },
+          session
         );
 
         // If goal reached, transition FUNDRAISING -> GOAL_REACHED atomically in the same transaction

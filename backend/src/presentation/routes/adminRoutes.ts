@@ -77,8 +77,10 @@ import { ProposalSelectionRepository } from "../../infrastructure/repositories/P
 import { NotificationRepository } from "../../infrastructure/repositories/NotificationRepository.ts";
 import { SelectProposalUseCase } from "../../application/use-cases/admin/SelectProposalUseCase.ts";
 import { IssueExecutionController } from "../controllers/issue/IssueExecutionController.ts";
+import { AdminFundsController } from "../controllers/admin/AdminFundsController.ts";
 
 const executionController = new IssueExecutionController();
+const fundsController = new AdminFundsController();
 
 const router = Router();
 
@@ -499,6 +501,28 @@ router.patch(
   authenticate,
   authorizeRoles(Role.ADMIN),
   executionController.updateReleaseSettings.bind(executionController),
+);
+
+// Admin JanFix Funds Ledger
+router.get(
+  "/funds/summary",
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  fundsController.getSummary.bind(fundsController),
+);
+
+router.get(
+  "/funds/issues",
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  fundsController.getIssueGroups.bind(fundsController),
+);
+
+router.get(
+  "/funds/issues/:issueId/transactions",
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  fundsController.getIssueTransactions.bind(fundsController),
 );
 
 export default router;
