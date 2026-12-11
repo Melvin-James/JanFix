@@ -98,6 +98,7 @@ export class IssueMapper {
             executionDetails: document.executionDetails
                 ? {
                     expectedStartDate: document.executionDetails.expectedStartDate ?? undefined,
+                    expectedStartDateSubmittedAt: document.executionDetails.expectedStartDateSubmittedAt ?? undefined,
                     plannedAt: document.executionDetails.plannedAt ?? undefined,
                     completionProofs: document.executionDetails.completionProofs?.map((img) => ({
                         url: img.url,

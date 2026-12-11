@@ -39,8 +39,22 @@ export interface IssueFundingSnapshot {
   fundingTargetRupees: number;
   amountRaisedPaise: number;
   amountRaisedRupees: number;
+  operationalSupportPercent?: number;
+  finalReleasePercent?: number;
+  operationalSupportPaise?: number;
+  operationalSupportRupees?: number;
+  finalReleasePaise?: number;
+  finalReleaseRupees?: number;
+  operationalSupportReleasedAt?: string;
+  finalReleaseCreditedAt?: string;
   selectedProposalId: string;
   selectedAt: string;
+}
+
+export interface IssueExecutionDetails {
+  expectedStartDate?: string;
+  expectedStartDateSubmittedAt?: string;
+  plannedAt?: string;
 }
 
 export interface PublicSelectedProposal {
@@ -113,6 +127,8 @@ export interface Issue {
   selectedProposalId?: string;
   proposalSelectedAt?: string;
   fundingSnapshot?: IssueFundingSnapshot;
+  executionDetails?: IssueExecutionDetails;
+  goalReachedAt?: string;
   selectedProposal?: PublicSelectedProposal;
   selectedProvider?: PublicProviderProfile;
   timelineEvents?: IssueTimelineEvent[];

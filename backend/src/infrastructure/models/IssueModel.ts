@@ -22,6 +22,7 @@ export interface IssuePermissionReviewSubdocument {
 
 export interface IssueExecutionDetailsSubdocument {
     expectedStartDate?: Date;
+    expectedStartDateSubmittedAt?: Date;
     plannedAt?: Date;
     completionProofs?: UploadedFile[];
     completionSubmittedAt?: Date;
@@ -261,6 +262,7 @@ const issueSchema = new Schema<IssueDocument>(
             type: new Schema<IssueExecutionDetailsSubdocument>(
                 {
                     expectedStartDate: { type: Date },
+                    expectedStartDateSubmittedAt: { type: Date },
                     plannedAt: { type: Date },
                     completionProofs: { type: [uploadedFileSchema], default: undefined },
                     completionSubmittedAt: { type: Date },

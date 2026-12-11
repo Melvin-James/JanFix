@@ -455,6 +455,14 @@ router.patch(
 
 // Admin issue permission, operational support, completion review & release settings
 router.get(
+  ApiEndpoints.ADMIN.FUND_RELEASES,
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  searchRateLimit,
+  executionController.getAdminFundReleases.bind(executionController),
+);
+
+router.get(
   "/noc-management",
   authenticate,
   authorizeRoles(Role.ADMIN),

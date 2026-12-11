@@ -1,5 +1,16 @@
 import axiosInstance from "../../../api/axios";
+import { ApiEndpoints } from "../../../shared/constants/apiEndpoints";
+import type { PaginationMeta } from "../../../shared/types/Pagination";
 import type { UploadedFile } from "../../../types/uploadedFile";
+import type { Issue, PublicProviderProfile } from "../../issues/types/issue";
+
+export interface AdminFundReleaseProvider extends PublicProviderProfile {
+  displayName: string;
+}
+
+export interface AdminFundReleaseItem extends Issue {
+  selectedProvider?: AdminFundReleaseProvider;
+}
 
 export interface AdminNocItem {
   id: string;
@@ -56,6 +67,28 @@ export interface FundReleaseConfigOverview {
 }
 
 export const adminExecutionService = {
+  async getFundReleases(
+    params: { page: number; pageSize: number; search?: string },
+    signal?: AbortSignal
+  ) {
+    const queryParams: Record<string, string | number> = {
+      page: params.page,
+      pageSize: params.pageSize,
+    };
+    if (params.search?.trim()) {
+      queryParams.search = params.search.trim();
+    }
+
+    const res = await axiosInstance.get(ApiEndpoints.ADMIN.FUND_RELEASES, {
+      params: queryParams,
+      signal,
+    });
+    return {
+      issues: (res.data.issues ?? res.data.data ?? []) as AdminFundReleaseItem[],
+      pagination: res.data.pagination as PaginationMeta,
+    };
+  },
+
   async getNocManagementList(
     params: AdminNocListParams,
     signal?: AbortSignal

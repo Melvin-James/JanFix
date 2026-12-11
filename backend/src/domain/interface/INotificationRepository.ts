@@ -1,4 +1,5 @@
 import type { Notification } from "../entities/Notification.ts";
+import type { NotificationType } from "../enums/NotificationType.ts";
 import type { PaginatedResult } from "../../shared/types/Pagination.ts";
 
 export interface INotificationRepository {
@@ -12,5 +13,10 @@ export interface INotificationRepository {
     countUnread(recipientId: string): Promise<number>;
     markAsRead(id: string, recipientId: string): Promise<Notification | null>;
     markAllAsRead(recipientId: string): Promise<number>;
+    existsForRecipientIssueAndType(
+        recipientId: string,
+        issueId: string,
+        type: NotificationType
+    ): Promise<boolean>;
 }
 

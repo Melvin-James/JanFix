@@ -25,6 +25,7 @@ import validate from "../middlewares/validate.ts";
 import { providerApplicationSchema } from "../validators/provider/providerApplicationSchema.ts";
 import { activateProviderSchema } from "../validators/provider/activateProviderValidator.ts";
 import { submitProposalSchema, updateProposalSchema } from "../validators/provider/proposalValidators.ts";
+import { submitExpectedStartDateSchema } from "../validators/provider/expectedStartDateValidator.ts";
 import { ApiEndpoints } from "../../shared/constants/apiEndpoints.ts";
 import { S3StorageService } from "../../infrastructure/storage/S3StorageService.ts";
 import { requireActiveMode } from "../middlewares/activeModeMiddleware.ts";
@@ -181,6 +182,14 @@ router.post(
 
 // Provider execution & wallet lifecycle
 router.get(
+  ApiEndpoints.PROVIDER.GOAL_REACHED,
+  authenticate,
+  requireActiveMode("SERVICE_PROVIDER"),
+  requireActiveProvider,
+  executionController.getProviderGoalReached.bind(executionController),
+);
+
+router.get(
   "/noc-issues",
   authenticate,
   requireActiveMode("SERVICE_PROVIDER"),
@@ -213,10 +222,11 @@ router.post(
 );
 
 router.post(
-  "/issues/:issueId/expected-start-date",
+  ApiEndpoints.PROVIDER.EXPECTED_START_DATE,
   authenticate,
   requireActiveMode("SERVICE_PROVIDER"),
   requireActiveProvider,
+  validate(submitExpectedStartDateSchema),
   executionController.submitExpectedStartDate.bind(executionController),
 );
 

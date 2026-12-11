@@ -2,17 +2,21 @@ import type { Request, Response, NextFunction } from "express";
 import { Types } from "mongoose";
 import { HttpStatusCode } from "../../../shared/enums/HttpStatusCode.ts";
 import { sendSuccess, sendError } from "../../../shared/utils/ApiResponse.ts";
+import { sendPaginated } from "../../../shared/response/index.ts";
 import { IssueRepository } from "../../../infrastructure/repositories/IssueRepository.ts";
 import { ProposalRepository } from "../../../infrastructure/repositories/ProposalRepository.ts";
 import { ProviderWalletRepository } from "../../../infrastructure/repositories/ProviderWalletRepository.ts";
 import { NotificationRepository } from "../../../infrastructure/repositories/NotificationRepository.ts";
 import { PlatformReleaseSettingsRepository } from "../../../infrastructure/repositories/PlatformReleaseSettingsRepository.ts";
+import { UserRepository } from "../../../infrastructure/repositories/UserRepository.ts";
 import { SubmitIssuePermissionUseCase } from "../../../application/use-cases/issue/SubmitIssuePermissionUseCase.ts";
 import { ReviewIssuePermissionUseCase } from "../../../application/use-cases/issue/ReviewIssuePermissionUseCase.ts";
 import { ReleaseOperationalSupportUseCase } from "../../../application/use-cases/issue/ReleaseOperationalSupportUseCase.ts";
 import { SubmitExpectedStartDateUseCase } from "../../../application/use-cases/issue/SubmitExpectedStartDateUseCase.ts";
 import { SubmitCompletionProofUseCase } from "../../../application/use-cases/issue/SubmitCompletionProofUseCase.ts";
 import { ReviewIssueCompletionUseCase } from "../../../application/use-cases/issue/ReviewIssueCompletionUseCase.ts";
+import { GetProviderGoalReachedUseCase } from "../../../application/use-cases/provider/GetProviderGoalReachedUseCase.ts";
+import { GetAdminFundReleasesUseCase } from "../../../application/use-cases/admin/GetAdminFundReleasesUseCase.ts";
 import { IssueModel } from "../../../infrastructure/models/IssueModel.ts";
 import { ProposalModel } from "../../../infrastructure/models/ProposalModel.ts";
 import { S3StorageService } from "../../../infrastructure/storage/S3StorageService.ts";
@@ -28,6 +32,7 @@ const notificationRepo = new NotificationRepository();
 const releaseSettingsRepo = new PlatformReleaseSettingsRepository();
 const storageService = new S3StorageService();
 const fundReleaseConfigRepo = new FundReleaseConfigurationRepository();
+const userRepo = new UserRepository();
 
 export class IssueExecutionController {
     async submitPermission(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -136,10 +141,17 @@ export class IssueExecutionController {
                 return;
             }
 
-            const useCase = new SubmitExpectedStartDateUseCase(issueRepo, proposalRepo, notificationRepo);
-            const result = await useCase.execute(issueId, userId, new Date(expectedStartDate));
+            const useCase = new SubmitExpectedStartDateUseCase(
+                issueRepo,
+                proposalRepo,
+                notificationRepo,
+                userRepo
+            );
+            const result = await useCase.execute(issueId, userId, expectedStartDate);
 
-            sendSuccess(res, result, "Expected start date submitted; issue is now PLANNED.");
+            sendSuccess(res, result, "Expected work-start date saved successfully.", HttpStatusCode.OK, {
+                issue: result,
+            });
         } catch (err) {
             next(err);
         }
@@ -584,6 +596,58 @@ export class IssueExecutionController {
 
             const url = await storageService.getPresignedUrl(issue.permissionReview.document.key);
             sendSuccess(res, { url }, "Fresh signed URL generated.");
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    async getProviderGoalReached(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const userId = req.user?.userId;
+            if (!userId) {
+                sendError(res, "Unauthorized", HttpStatusCode.UNAUTHORIZED);
+                return;
+            }
+
+            const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
+            const rawPageSize = req.query.pageSize ?? req.query.limit ?? "10";
+            const pageSize = Math.min(50, Math.max(1, parseInt(String(rawPageSize), 10) || 10));
+            const search = typeof req.query.search === "string" ? req.query.search.trim() : undefined;
+
+            const useCase = new GetProviderGoalReachedUseCase(issueRepo, storageService);
+            const result = await useCase.execute(userId, page, pageSize, { search });
+
+            sendPaginated(
+                res,
+                result.items,
+                result.pagination,
+                "issues",
+                HttpStatusCode.OK,
+                "Goal reached projects fetched."
+            );
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    async getAdminFundReleases(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
+            const rawPageSize = req.query.pageSize ?? req.query.limit ?? "10";
+            const pageSize = Math.min(50, Math.max(1, parseInt(String(rawPageSize), 10) || 10));
+            const search = typeof req.query.search === "string" ? req.query.search.trim() : undefined;
+
+            const useCase = new GetAdminFundReleasesUseCase(issueRepo, storageService);
+            const result = await useCase.execute(page, pageSize, { search });
+
+            sendPaginated(
+                res,
+                result.items,
+                result.pagination,
+                "issues",
+                HttpStatusCode.OK,
+                "Fund releases queue fetched."
+            );
         } catch (err) {
             next(err);
         }

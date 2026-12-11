@@ -52,6 +52,7 @@ import CategoryManagementPage from "../features/admin/pages/CategoryManagementPa
 import AdminIssuesPage from "../features/admin/pages/AdminIssuesPage";
 import { AdminNocManagementPage } from "../features/admin/pages/AdminNocManagementPage";
 import { AdminFundsPage } from "../features/admin/pages/AdminFundsPage";
+import { AdminFundReleasesPage } from "../features/admin/pages/AdminFundReleasesPage";
 import AdminIssueDetailsPage from "../features/admin/pages/AdminIssueDetailsPage";
 import AdminProposalsPage from "../features/admin/pages/AdminProposalsPage";
 import AdminIssueProposalsPage from "../features/admin/pages/AdminIssueProposalsPage";
@@ -77,6 +78,7 @@ import ProviderIssuesPage from "../features/provider/pages/ProviderIssuesPage";
 import { ProviderAssignedWorkPage } from "../features/provider/pages/ProviderAssignedWorkPage";
 import { ProviderWalletPage } from "../features/provider/pages/ProviderWalletPage";
 import { ProviderNocManagementPage } from "../features/provider/pages/ProviderNocManagementPage";
+import { ProviderGoalReachedPage } from "../features/provider/pages/ProviderGoalReachedPage";
 import ProviderActivationPage from "../features/provider/pages/ProviderActivationPage";
 import ProviderIssueDetailsPage from "../features/provider/pages/ProviderIssueDetailsPage";
 import ProviderProposalSubmissionPage from "../features/provider/pages/ProviderProposalSubmissionPage";
@@ -379,6 +381,14 @@ function AppRouter() {
           }
         />
         <Route
+          path="/provider/goal-reached"
+          element={
+            <ProviderModeRoute>
+              <ProviderGoalReachedPage />
+            </ProviderModeRoute>
+          }
+        />
+        <Route
           path="/provider/assigned-work"
           element={
             <ProviderModeRoute>
@@ -478,6 +488,17 @@ function AppRouter() {
             <RoleProtectedRoute allowedRoles={["ADMIN"]}>
               <AdminLayout>
                 <AdminFundsPage />
+              </AdminLayout>
+            </RoleProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/admin/fund-releases"
+          element={
+            <RoleProtectedRoute allowedRoles={["ADMIN"]}>
+              <AdminLayout>
+                <AdminFundReleasesPage />
               </AdminLayout>
             </RoleProtectedRoute>
           }

@@ -1,14 +1,32 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Link } from "react-router-dom";
-import { Bell, Check, CheckCheck, Clock, CheckCircle2, AlertCircle, Info } from "lucide-react";
+import { Link, useNavigate, useLocation } from "react-router-dom";
+import {
+  Bell,
+  Check,
+  CheckCheck,
+  Clock,
+  CheckCircle2,
+  AlertCircle,
+  Info,
+  Target,
+  CalendarCheck,
+} from "lucide-react";
 import {
   getNotifications,
   markNotificationAsRead,
   markAllNotificationsAsRead,
 } from "../services/notificationService";
+import { useAuthStore } from "../../../store/authStore";
 import type { NotificationItem } from "../types/notificationTypes";
 
 export const NotificationBell: React.FC = () => {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const user = useAuthStore((state) => state.user);
+  const activeMode = useAuthStore((state) => state.activeMode);
+  const isAdmin = Boolean(user?.roles?.includes("ADMIN"));
+  const isAdminContext = isAdmin && pathname.startsWith("/admin");
+  const isProviderContext = activeMode === "SERVICE_PROVIDER";
   const [isOpen, setIsOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
@@ -87,10 +105,68 @@ export const NotificationBell: React.FC = () => {
         return <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />;
       case "REPORTER_PROPOSAL_SELECTED":
         return <CheckCircle2 className="h-4 w-4 text-blue-600 shrink-0" />;
+      case "GOAL_REACHED":
+        return <Target className="h-4 w-4 text-emerald-600 shrink-0" />;
+      case "EXPECTED_START_DATE_SUBMITTED":
+        return <CalendarCheck className="h-4 w-4 text-indigo-600 shrink-0" />;
       case "PROPOSAL_NOT_SELECTED":
         return <Info className="h-4 w-4 text-slate-500 shrink-0" />;
       default:
         return <AlertCircle className="h-4 w-4 text-amber-500 shrink-0" />;
+    }
+  };
+
+  const getNotificationDestination = (
+    item: NotificationItem
+  ): { to: string; label: string } | null => {
+    if (
+      item.type === "EXPECTED_START_DATE_SUBMITTED" &&
+      (isAdmin || isAdminContext)
+    ) {
+      return {
+        to: item.issueId
+          ? `/admin/fund-releases?issueId=${item.issueId}`
+          : "/admin/fund-releases",
+        label: "View Fund Releases",
+      };
+    }
+
+    if (item.type === "GOAL_REACHED" && isProviderContext) {
+      return {
+        to: item.issueId
+          ? `/provider/goal-reached?issueId=${item.issueId}`
+          : "/provider/goal-reached",
+        label: "View Goal Reached",
+      };
+    }
+
+    if (item.issueId) {
+      return {
+        to: `/issues/${item.issueId}`,
+        label: "View Issue",
+      };
+    }
+
+    return null;
+  };
+
+  const handleNotificationClick = (
+    item: NotificationItem,
+    destination: { to: string; label: string } | null
+  ) => {
+    if (!item.isRead) {
+      void markNotificationAsRead(item.id)
+        .then(() => {
+          setNotifications((prev) =>
+            prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n))
+          );
+          setUnreadCount((prev) => Math.max(0, prev - 1));
+        })
+        .catch(() => {});
+    }
+    if (destination) {
+      setIsOpen(false);
+      navigate(destination.to);
     }
   };
 
@@ -159,12 +235,23 @@ export const NotificationBell: React.FC = () => {
                 No notifications yet.
               </div>
             ) : (
-              notifications.map((item) => (
+              notifications.map((item) => {
+                const destination = getNotificationDestination(item);
+                const isActionableSpecial =
+                  item.type === "EXPECTED_START_DATE_SUBMITTED" ||
+                  item.type === "GOAL_REACHED";
+
+                return (
                 <div
                   key={item.id}
+                  onClick={
+                    isActionableSpecial && destination
+                      ? () => handleNotificationClick(item, destination)
+                      : undefined
+                  }
                   className={`p-3.5 transition-colors hover:bg-slate-50/80 flex items-start gap-3 ${
                     !item.isRead ? "bg-blue-50/30" : ""
-                  }`}
+                  } ${isActionableSpecial && destination ? "cursor-pointer" : ""}`}
                 >
                   <div className="mt-0.5">{getNotificationIcon(item.type)}</div>
                   <div className="flex-1 min-w-0 space-y-1">
@@ -191,19 +278,23 @@ export const NotificationBell: React.FC = () => {
                         <Clock className="h-3 w-3" />
                         {formatTimestamp(item.createdAt)}
                       </span>
-                      {item.issueId && (
+                      {destination && (
                         <Link
-                          to={`/issues/${item.issueId}`}
-                          onClick={() => setIsOpen(false)}
+                          to={destination.to}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setIsOpen(false);
+                          }}
                           className="font-medium text-blue-600 hover:text-blue-800 transition-colors"
                         >
-                          View Issue &rarr;
+                          {destination.label} &rarr;
                         </Link>
                       )}
                     </div>
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
