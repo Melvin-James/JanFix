@@ -15,6 +15,9 @@ import { DonationController } from "../controllers/donation/DonationController.t
 import { ApiEndpoints } from "../../shared/constants/apiEndpoints.ts";
 import { PrivateIssueMemberRepository } from "../../infrastructure/repositories/PrivateIssueMemberRepository.ts";
 import { PrivateIssueAccessPolicy } from "../../application/services/PrivateIssueAccessPolicy.ts";
+import { ProposalRepository } from "../../infrastructure/repositories/ProposalRepository.ts";
+import { NotificationRepository } from "../../infrastructure/repositories/NotificationRepository.ts";
+import { JanFixFundsRepository } from "../../infrastructure/repositories/JanFixFundsRepository.ts";
 
 // Instantiations for DI
 const donationRepository = new DonationRepository();
@@ -23,6 +26,9 @@ const userRepository = new UserRepository();
 const stripeService = new StripeService();
 const privateIssueMemberRepository = new PrivateIssueMemberRepository();
 const privateIssueAccessPolicy = new PrivateIssueAccessPolicy(privateIssueMemberRepository);
+const proposalRepository = new ProposalRepository();
+const notificationRepository = new NotificationRepository();
+const janFixFundsRepository = new JanFixFundsRepository();
 
 const createPaymentIntentUseCase = new CreateDonationPaymentIntentUseCase(
   issueRepository,
@@ -35,7 +41,10 @@ const createPaymentIntentUseCase = new CreateDonationPaymentIntentUseCase(
 const handleWebhookUseCase = new HandleStripeWebhookUseCase(
   donationRepository,
   issueRepository,
-  stripeService
+  stripeService,
+  janFixFundsRepository,
+  proposalRepository,
+  notificationRepository
 );
 
 const getIssueDonationsUseCase = new GetIssueDonationsUseCase(donationRepository);

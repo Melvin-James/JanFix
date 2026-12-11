@@ -32,7 +32,9 @@ export interface IUserRepository {
 
     findById(id: string): Promise<User | null>;
 
-    findByIds(ids: string[]): Promise<User[]>;    
+    findByIds(ids: string[]): Promise<User[]>;
+
+    findAdminIds(): Promise<string[]>;
 
     findUsersWithProviderApplications(): Promise<User[]>;
 

@@ -39,7 +39,15 @@ export class IssueAppMapper {
                     operationalSupportPercent: issue.fundingSnapshot.operationalSupportPercent,
                     finalReleasePercent: issue.fundingSnapshot.finalReleasePercent,
                     operationalSupportPaise: issue.fundingSnapshot.operationalSupportPaise,
+                    operationalSupportRupees:
+                        issue.fundingSnapshot.operationalSupportPaise !== undefined
+                            ? issue.fundingSnapshot.operationalSupportPaise / 100
+                            : undefined,
                     finalReleasePaise: issue.fundingSnapshot.finalReleasePaise,
+                    finalReleaseRupees:
+                        issue.fundingSnapshot.finalReleasePaise !== undefined
+                            ? issue.fundingSnapshot.finalReleasePaise / 100
+                            : undefined,
                     operationalSupportReleasedAt: issue.fundingSnapshot.operationalSupportReleasedAt?.toISOString(),
                     finalReleaseCreditedAt: issue.fundingSnapshot.finalReleaseCreditedAt?.toISOString(),
                     selectedProposalId: issue.fundingSnapshot.selectedProposalId,
@@ -47,6 +55,30 @@ export class IssueAppMapper {
                         ? issue.fundingSnapshot.selectedAt.toISOString()
                         : String(issue.fundingSnapshot.selectedAt),
                 }
+                : undefined,
+            executionDetails: issue.executionDetails
+                ? {
+                    expectedStartDate: issue.executionDetails.expectedStartDate
+                        ? issue.executionDetails.expectedStartDate instanceof Date
+                            ? issue.executionDetails.expectedStartDate.toISOString()
+                            : String(issue.executionDetails.expectedStartDate)
+                        : undefined,
+                    expectedStartDateSubmittedAt: issue.executionDetails.expectedStartDateSubmittedAt
+                        ? issue.executionDetails.expectedStartDateSubmittedAt instanceof Date
+                            ? issue.executionDetails.expectedStartDateSubmittedAt.toISOString()
+                            : String(issue.executionDetails.expectedStartDateSubmittedAt)
+                        : undefined,
+                    plannedAt: issue.executionDetails.plannedAt
+                        ? issue.executionDetails.plannedAt instanceof Date
+                            ? issue.executionDetails.plannedAt.toISOString()
+                            : String(issue.executionDetails.plannedAt)
+                        : undefined,
+                }
+                : undefined,
+            goalReachedAt: issue.goalReachedAt
+                ? issue.goalReachedAt instanceof Date
+                    ? issue.goalReachedAt.toISOString()
+                    : String(issue.goalReachedAt)
                 : undefined,
             isCommunityIssue: Boolean(issue.isCommunityIssue),
             communityParticipantCount: issue.communityParticipantCount ?? 0,

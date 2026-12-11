@@ -43,7 +43,8 @@ function getVariantFromStatus(status?: string): StatusBadgeVariant {
         normalized === "APPROVED" ||
         normalized === "RESOLVED" ||
         normalized === "COMPLETED" ||
-        normalized === "SELECTED"
+        normalized === "SELECTED" ||
+        normalized === "GOAL_REACHED"
     ) {
         return "emerald";
     }

@@ -2,21 +2,35 @@ import mongoose from "mongoose";
 import type Stripe from "stripe";
 import type { IDonationRepository } from "../../../domain/interface/IDonationRepository.ts";
 import type { IIssueRepository } from "../../../domain/interface/IIssueRepository.ts";
+import type { IProposalRepository } from "../../../domain/interface/IProposalRepository.ts";
+import type { INotificationRepository } from "../../../domain/interface/INotificationRepository.ts";
 import type { StripeService } from "../../../infrastructure/services/StripeService.ts";
 import { DonationStatus } from "../../../domain/enums/DonationStatus.ts";
 import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
-import { IssueModel } from "../../../infrastructure/models/IssueModel.ts";
+import { NotificationType } from "../../../domain/enums/NotificationType.ts";
+import { IssueModel, type IssueDocument } from "../../../infrastructure/models/IssueModel.ts";
 import { JanFixFundsRepository } from "../../../infrastructure/repositories/JanFixFundsRepository.ts";
+import { ProposalRepository } from "../../../infrastructure/repositories/ProposalRepository.ts";
+import { NotificationRepository } from "../../../infrastructure/repositories/NotificationRepository.ts";
+import { NotificationOutboxService } from "../../services/NotificationOutboxService.ts";
 import type { Donation } from "../../../domain/entities/Donation.ts";
 import logger from "../../../shared/utils/logger.ts";
 
 export class HandleStripeWebhookUseCase {
+  private readonly _outboxService: NotificationOutboxService;
+
   constructor(
     private _donationRepository: IDonationRepository,
     private _issueRepository: IIssueRepository,
     private _stripeService: StripeService,
-    private _janFixFundsRepository: JanFixFundsRepository = new JanFixFundsRepository()
-  ) {}
+    private _janFixFundsRepository: JanFixFundsRepository = new JanFixFundsRepository(),
+    private _proposalRepository: IProposalRepository = new ProposalRepository(),
+    private _notificationRepository: INotificationRepository = new NotificationRepository(),
+    outboxService?: NotificationOutboxService
+  ) {
+    this._outboxService =
+      outboxService ?? new NotificationOutboxService(this._notificationRepository);
+  }
 
   async execute(
     rawBody: Buffer | string,
@@ -185,6 +199,7 @@ export class HandleStripeWebhookUseCase {
 
     // Atomically transition donation and increment issue funding inside a single MongoDB session
     const session = await mongoose.startSession();
+    let transitionedToGoalReachedIssue: IssueDocument | null = null;
     try {
       session.startTransaction();
 
@@ -231,7 +246,7 @@ export class HandleStripeWebhookUseCase {
           updatedIssue.fundingSnapshot.amountRaisedPaise >=
             updatedIssue.fundingSnapshot.fundingTargetPaise
         ) {
-          await IssueModel.findOneAndUpdate(
+          transitionedToGoalReachedIssue = await IssueModel.findOneAndUpdate(
             { _id: donation.issueId, status: IssueStatus.FUNDRAISING },
             {
               $set: {
@@ -239,11 +254,13 @@ export class HandleStripeWebhookUseCase {
                 goalReachedAt: new Date(),
               },
             },
-            { session }
+            { session, returnDocument: "after" }
           );
-          logger.info(
-            `Issue ${donation.issueId} reached its funding target and transitioned to GOAL_REACHED.`
-          );
+          if (transitionedToGoalReachedIssue) {
+            logger.info(
+              `Issue ${donation.issueId} reached its funding target and transitioned to GOAL_REACHED.`
+            );
+          }
         }
 
         logger.info(
@@ -265,6 +282,52 @@ export class HandleStripeWebhookUseCase {
       throw txError;
     } finally {
       session.endSession();
+    }
+
+    // Post-commit fail-safe notification with retryable outbox fallback.
+    // Never compromises or rolls back the committed payment transaction.
+    if (transitionedToGoalReachedIssue?.selectedProposalId) {
+      await this._notifySelectedProviderGoalReached(
+        donation.issueId,
+        transitionedToGoalReachedIssue.title,
+        transitionedToGoalReachedIssue.selectedProposalId.toString()
+      );
+    }
+  }
+
+  private async _notifySelectedProviderGoalReached(
+    issueId: string,
+    issueTitle: string,
+    selectedProposalId: string
+  ): Promise<void> {
+    try {
+      const selectedProposal = await this._proposalRepository.findById(selectedProposalId);
+      if (
+        !selectedProposal ||
+        selectedProposal.issueId !== issueId ||
+        !selectedProposal.providerId
+      ) {
+        logger.warn(
+          { issueId, selectedProposalId },
+          "Skipping GOAL_REACHED notification: selected proposal not found or mismatched."
+        );
+        return;
+      }
+
+      await this._outboxService.dispatchWithOutboxFallback({
+        dedupeKey: `${NotificationType.GOAL_REACHED}:${issueId}:${selectedProposal.providerId}`,
+        recipientId: selectedProposal.providerId,
+        type: NotificationType.GOAL_REACHED,
+        title: "Funding Goal Reached!",
+        message: `The funding goal for "${issueTitle}" has been reached. Your selected proposal has been approved for this project. Please submit your expected work-start date.`,
+        issueId,
+        proposalId: selectedProposal.id,
+      });
+    } catch (err) {
+      logger.error(
+        { issueId, selectedProposalId, err: (err as Error)?.message },
+        "Post-commit GOAL_REACHED notification dispatch encountered an unexpected error."
+      );
     }
   }
 

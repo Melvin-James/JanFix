@@ -1,5 +1,7 @@
 import type { ClientSession } from "mongoose";
 import type { Issue } from "../entities/Issue.ts";
+import type { Proposal } from "../entities/Proposal.ts";
+import type { User } from "../entities/User.ts";
 import type { PaginatedResult } from "../../shared/types/Pagination.ts";
 import type { IssueStatus } from "../enums/IssueStatus.ts";
 import type { IssueVisibility } from "../enums/IssueVisibility.ts";
@@ -17,6 +19,17 @@ export interface AdminIssueFilters {
     visibility?: IssueVisibility | string | undefined;
     category?: string | undefined;
     search?: string | undefined;
+}
+
+export interface ProviderGoalReachedIssueItem {
+    issue: Issue;
+    selectedProposal: Proposal;
+}
+
+export interface AdminFundReleaseIssueItem {
+    issue: Issue;
+    selectedProposal: Proposal;
+    providerUser: User | null;
 }
 
 export interface ReviewEligibleIssueItem {
@@ -66,6 +79,17 @@ export interface IIssueRepository {
         filters?: AdminIssueFilters,
         serverNow?: Date
     ): Promise<PaginatedResult<ReviewEligibleIssueItem>>;
+    findProviderGoalReachedIssues(
+        providerUserId: string,
+        page: number,
+        pageSize: number,
+        filters?: { search?: string | undefined }
+    ): Promise<PaginatedResult<ProviderGoalReachedIssueItem>>;
+    findAdminFundReleaseIssues(
+        page: number,
+        pageSize: number,
+        filters?: { search?: string | undefined }
+    ): Promise<PaginatedResult<AdminFundReleaseIssueItem>>;
     update(id: string, data: Partial<Issue>): Promise<Issue | null>;
     updateStatusIfEligible(
         id: string,

@@ -28,6 +28,8 @@ export const ApiEndpoints = {
     EXPRESS_INTEREST: "/issues/:issueId/interest",
     PROPOSALS: "/issues/:issueId/proposals",
     MY_PROPOSAL: "/issues/:issueId/proposals/me",
+    GOAL_REACHED: "/goal-reached",
+    EXPECTED_START_DATE: "/issues/:issueId/expected-start-date",
   },
   ADMIN: {
     BASE: "/api/v1/admin",
@@ -56,6 +58,7 @@ export const ApiEndpoints = {
     ISSUE_PROPOSALS_AI_RECOMMENDATION: "/proposals/issues/:issueId/ai-recommendation",
     PROPOSAL_AI_SUMMARY: "/proposals/issues/:issueId/proposals/:proposalId/ai-summary",
     SELECT_PROPOSAL: "/proposals/issues/:issueId/select/:proposalId",
+    FUND_RELEASES: "/fund-releases",
   },
   UPLOAD: {
     BASE: "/api/v1/upload",

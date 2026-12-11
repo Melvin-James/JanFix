@@ -25,6 +25,10 @@ export interface IssueDetailsContentProps {
   actions?: React.ReactNode;
   onRefreshIssue?: () => void;
   layoutMode?: "stacked" | "two-column";
+  showCommunityContributors?: boolean;
+  showJoinActivity?: boolean;
+  showProjectBanner?: boolean;
+  showReleaseBreakdown?: boolean;
 }
 
 export const IssueDetailsContent: React.FC<IssueDetailsContentProps> = ({
@@ -32,6 +36,10 @@ export const IssueDetailsContent: React.FC<IssueDetailsContentProps> = ({
   actions,
   onRefreshIssue,
   layoutMode = "stacked",
+  showCommunityContributors = true,
+  showJoinActivity = true,
+  showProjectBanner = true,
+  showReleaseBreakdown = false,
 }) => {
   const [donationRefreshKey, setDonationRefreshKey] = useState(0);
   const [selectedImage, setSelectedImage] = useState<string | null>(
@@ -331,7 +339,7 @@ export const IssueDetailsContent: React.FC<IssueDetailsContentProps> = ({
   return (
     <div className="space-y-6">
       {rejectionNotice}
-      {projectBanner}
+      {showProjectBanner && projectBanner}
       {headerCard}
 
       {hasSelectedProposal && (
@@ -346,6 +354,7 @@ export const IssueDetailsContent: React.FC<IssueDetailsContentProps> = ({
               issueId={issue.id}
               issueTitle={issue.title}
               issueStatus={issue.status}
+              showReleaseBreakdown={showReleaseBreakdown}
               onDonationSuccess={() => {
                 setDonationRefreshKey((prev) => prev + 1);
                 onRefreshIssue?.();
@@ -353,12 +362,13 @@ export const IssueDetailsContent: React.FC<IssueDetailsContentProps> = ({
             />
           )}
 
-          {issue.fundingSnapshot?.fundingType === "COMMUNITY_FUNDING" && (
-            <CommunityContributorsSection
-              issueId={issue.id}
-              refreshTrigger={donationRefreshKey}
-            />
-          )}
+          {showCommunityContributors &&
+            issue.fundingSnapshot?.fundingType === "COMMUNITY_FUNDING" && (
+              <CommunityContributorsSection
+                issueId={issue.id}
+                refreshTrigger={donationRefreshKey}
+              />
+            )}
 
           {issue.selectedProvider && (
             <ProjectSelectedProviderCard provider={issue.selectedProvider} />
@@ -368,7 +378,7 @@ export const IssueDetailsContent: React.FC<IssueDetailsContentProps> = ({
             <ProjectProposalDetailsSection proposal={issue.selectedProposal} />
           )}
 
-          {issue.isCommunityIssue && (
+          {showJoinActivity && issue.isCommunityIssue && (
             <JoinActivitySection issue={issue} onRefresh={onRefreshIssue} />
           )}
         </div>

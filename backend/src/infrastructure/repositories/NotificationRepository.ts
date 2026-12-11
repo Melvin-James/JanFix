@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 import type { INotificationRepository } from "../../domain/interface/INotificationRepository.ts";
 import type { Notification } from "../../domain/entities/Notification.ts";
+import type { NotificationType } from "../../domain/enums/NotificationType.ts";
 import type { PaginatedResult } from "../../shared/types/Pagination.ts";
 import { NotificationModel } from "../models/NotificationModel.ts";
 import { NotificationMapper } from "../mappers/NotificationMapper.ts";
@@ -123,6 +124,22 @@ export class NotificationRepository implements INotificationRepository {
         );
 
         return res.modifiedCount;
+    }
+
+    async existsForRecipientIssueAndType(
+        recipientId: string,
+        issueId: string,
+        type: NotificationType
+    ): Promise<boolean> {
+        if (!Types.ObjectId.isValid(recipientId) || !Types.ObjectId.isValid(issueId)) {
+            return false;
+        }
+        const existing = await NotificationModel.exists({
+            recipientId: new Types.ObjectId(recipientId),
+            issueId: new Types.ObjectId(issueId),
+            type,
+        });
+        return Boolean(existing);
     }
 }
 
