@@ -89,6 +89,8 @@ async function runTests() {
         findFeedIssues: async () => { throw new Error("Not implemented"); },
         findReviewEligibleIssues: async () => { throw new Error("Not implemented"); },
         findProviderIssues: async () => { throw new Error("Not implemented"); },
+        findProviderGoalReachedIssues: async () => { throw new Error("Not implemented"); },
+        findAdminFundReleaseIssues: async () => { throw new Error("Not implemented"); },
         update: async () => { throw new Error("Not implemented"); },
         updateStatusIfEligible: async () => { throw new Error("Not implemented"); },
         incrementRaisedAmount: async () => { throw new Error("Not implemented"); },

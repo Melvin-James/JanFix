@@ -17,6 +17,7 @@ interface ProjectFundingSectionProps {
   issueId?: string;
   issueTitle?: string;
   issueStatus?: string;
+  showReleaseBreakdown?: boolean;
   onDonationSuccess?: () => void;
 }
 
@@ -25,6 +26,7 @@ export const ProjectFundingSection: React.FC<ProjectFundingSectionProps> = ({
   issueId,
   issueTitle = "Community Issue",
   issueStatus,
+  showReleaseBreakdown = false,
   onDonationSuccess,
 }) => {
   const [isDonateOpen, setIsDonateOpen] = useState(false);
@@ -138,6 +140,35 @@ export const ProjectFundingSection: React.FC<ProjectFundingSectionProps> = ({
               {formatINR(fundingTarget)}
             </span>
           </div>
+          {showReleaseBreakdown && (
+            <>
+              {snapshot.operationalSupportPaise !== undefined && (
+                <div className="flex justify-between pt-1.5">
+                  <span>
+                    Operational Support Release ({snapshot.operationalSupportPercent ?? 0}%):
+                  </span>
+                  <span className="font-semibold text-indigo-700 font-mono">
+                    {formatINR(
+                      snapshot.operationalSupportRupees ??
+                        snapshot.operationalSupportPaise / 100
+                    )}
+                  </span>
+                </div>
+              )}
+              {snapshot.finalReleasePaise !== undefined && (
+                <div className="flex justify-between pt-1.5">
+                  <span>
+                    Expected Final Release ({snapshot.finalReleasePercent ?? 0}%):
+                  </span>
+                  <span className="font-semibold text-slate-800 font-mono">
+                    {formatINR(
+                      snapshot.finalReleaseRupees ?? snapshot.finalReleasePaise / 100
+                    )}
+                  </span>
+                </div>
+              )}
+            </>
+          )}
         </div>
       </div>
 

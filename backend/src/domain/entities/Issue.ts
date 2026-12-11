@@ -21,6 +21,7 @@ export interface IssuePermissionReview {
 
 export interface IssueExecutionDetails {
     expectedStartDate?: Date | undefined;
+    expectedStartDateSubmittedAt?: Date | undefined;
     plannedAt?: Date | undefined;
     completionProofs?: UploadedFile[] | undefined;
     completionSubmittedAt?: Date | undefined;

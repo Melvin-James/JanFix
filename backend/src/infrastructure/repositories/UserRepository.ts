@@ -22,6 +22,7 @@ import { ApplicationStatus } from "../../domain/enums/ApplicationStatus.ts";
 import { Role } from "../../domain/enums/Role.ts";
 
 import { AuthProvider } from "../../domain/enums/AuthProvider.ts";
+import { AccountStatus } from "../../domain/enums/AccountStatus.ts";
 
 type UserFilter = QueryFilter<UserDocument>;
 
@@ -287,5 +288,15 @@ export class UserRepository extends BaseRepository<User> implements IUserReposit
         totalPages,
       },
     };
+  }
+
+  async findAdminIds(): Promise<string[]> {
+    const admins = await UserModel.find({
+      roles: Role.ADMIN,
+      accountStatus: { $ne: AccountStatus.BLOCKED },
+    })
+      .select("_id")
+      .lean();
+    return admins.map((a) => a._id.toString());
   }
 }

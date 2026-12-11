@@ -19,7 +19,9 @@ export interface IssueFundingSnapshotDTO {
     operationalSupportPercent?: number | undefined;
     finalReleasePercent?: number | undefined;
     operationalSupportPaise?: number | undefined;
+    operationalSupportRupees?: number | undefined;
     finalReleasePaise?: number | undefined;
+    finalReleaseRupees?: number | undefined;
     operationalSupportReleasedAt?: string | undefined;
     finalReleaseCreditedAt?: string | undefined;
     selectedProposalId: string;
@@ -77,6 +79,12 @@ export interface IssueTimelineEventDTO {
     isCurrent: boolean;
 }
 
+export interface IssueExecutionDetailsDTO {
+    expectedStartDate?: string | undefined;
+    expectedStartDateSubmittedAt?: string | undefined;
+    plannedAt?: string | undefined;
+}
+
 export interface IssueResponseDTO {
     id: string;
     createdBy: string;
@@ -96,6 +104,8 @@ export interface IssueResponseDTO {
     selectedProposalId?: string | undefined;
     proposalSelectedAt?: Date | undefined;
     fundingSnapshot?: IssueFundingSnapshotDTO | undefined;
+    executionDetails?: IssueExecutionDetailsDTO | undefined;
+    goalReachedAt?: string | undefined;
     selectedProposal?: PublicSelectedProposalDTO | undefined;
     selectedProvider?: PublicProviderProfileDTO | undefined;
     timelineEvents?: IssueTimelineEventDTO[] | undefined;

@@ -1,5 +1,7 @@
 import type { Proposal } from "../../domain/entities/Proposal.ts";
 import type { ProposalResponseDTO } from "../dto/proposal/ProposalResponseDTO.ts";
+import type { PublicSelectedProposalDTO } from "../dto/issue/IssueResponseDTO.ts";
+import { ProposalFundingType } from "../../domain/enums/ProposalFundingType.ts";
 
 export class ProposalAppMapper {
     static toResponse(proposal: Proposal): ProposalResponseDTO {
@@ -61,6 +63,42 @@ export class ProposalAppMapper {
                     ? proposal.updatedAt.toISOString()
                     : String(proposal.updatedAt)
                 : undefined,
+        };
+    }
+
+    static toPublicSelectedProposal(proposal: Proposal): PublicSelectedProposalDTO {
+        return {
+            id: proposal.id || "",
+            estimatedTeamSize: proposal.estimatedTeamSize,
+            estimatedDurationHours: proposal.estimatedDurationHours,
+            fundingType: proposal.fundingType || ProposalFundingType.COMMUNITY_FUNDING,
+            budgetItems: (proposal.budgetItems || []).map((b) => ({
+                id: b.id,
+                heading: b.heading,
+                amountPaise: b.amountPaise,
+                amountRupees: b.amountPaise / 100,
+            })),
+            totalBudgetPaise: proposal.totalBudgetPaise,
+            totalBudgetRupees: proposal.totalBudgetPaise / 100,
+            executionRoadmap: (proposal.executionRoadmap || []).map((r) => ({
+                id: r.id,
+                heading: r.heading,
+                description: r.description,
+                startTime: r.startTime,
+                endTime: r.endTime,
+                order: r.order,
+            })),
+            ngoDetails: proposal.ngoDetails
+                ? {
+                    requiresFunding: proposal.ngoDetails.requiresFunding,
+                    participationMode: proposal.ngoDetails.participationMode,
+                    expectedParticipants: proposal.ngoDetails.expectedParticipants,
+                    requiresCommunityChat: proposal.ngoDetails.requiresCommunityChat,
+                }
+                : undefined,
+            submittedAt: proposal.submittedAt instanceof Date
+                ? proposal.submittedAt.toISOString()
+                : String(proposal.submittedAt),
         };
     }
 }

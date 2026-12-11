@@ -1,16 +1,31 @@
 import { Types, type QueryFilter, type ClientSession, type QueryOptions } from "mongoose";
-import type { IIssueRepository, IssueFilters, AdminIssueFilters, ReviewEligibleIssueItem } from "../../domain/interface/IIssueRepository.ts";
+import type {
+    IIssueRepository,
+    IssueFilters,
+    AdminIssueFilters,
+    ReviewEligibleIssueItem,
+    ProviderGoalReachedIssueItem,
+    AdminFundReleaseIssueItem,
+} from "../../domain/interface/IIssueRepository.ts";
 import type { Issue } from "../../domain/entities/Issue.ts";
+import type { Proposal } from "../../domain/entities/Proposal.ts";
+import type { User } from "../../domain/entities/User.ts";
 import { IssueModel, type IssueDocument } from "../models/IssueModel.ts";
 import { IssueVoteModel } from "../models/IssueVoteModel.ts";
 import { IssueCommentModel } from "../models/IssueCommentModel.ts";
 import { PrivateIssueMemberModel } from "../models/PrivateIssueMemberModel.ts";
+import { ProposalModel } from "../models/ProposalModel.ts";
+import { UserModel } from "../models/UserModel.ts";
 import { BaseRepository } from "./base/BaseRepository.ts";
 import { IssueMapper } from "../mappers/IssueMapper.ts";
+import { ProposalMapper } from "../mappers/ProposalMapper.ts";
+import { UserMapper } from "../mappers/UserMapper.ts";
 import type { PaginatedResult } from "../../shared/types/Pagination.ts";
 import { IssueStatus } from "../../domain/enums/IssueStatus.ts";
 import { IssueVisibility } from "../../domain/enums/IssueVisibility.ts";
 import { ProposalWindowStatus } from "../../domain/enums/ProposalWindowStatus.ts";
+import { ProposalFundingType } from "../../domain/enums/ProposalFundingType.ts";
+import { ProposalStatus } from "../../domain/enums/ProposalStatus.ts";
 import { getReviewEligibilityThreshold } from "../../shared/utils/issueEligibility.ts";
 import { PROPOSAL_SUBMISSION_WINDOW_MS } from "../../shared/constants/proposal.constants.ts";
 
@@ -621,5 +636,198 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
         }
 
         return updated ? IssueMapper.toEntity(updated) : null;
+    }
+
+    async findProviderGoalReachedIssues(
+        providerUserId: string,
+        page: number,
+        pageSize: number,
+        filters?: { search?: string | undefined }
+    ): Promise<PaginatedResult<ProviderGoalReachedIssueItem>> {
+        const safePage = Number.isInteger(page) && page > 0 ? page : 1;
+        const safePageSize = Number.isInteger(pageSize) && pageSize > 0 ? Math.min(pageSize, 50) : 10;
+
+        if (!Types.ObjectId.isValid(providerUserId)) {
+            return {
+                items: [],
+                pagination: { page: safePage, pageSize: safePageSize, totalItems: 0, totalPages: 0 },
+            };
+        }
+
+        const selectedProposalDocs = await ProposalModel.find({
+            providerId: new Types.ObjectId(providerUserId),
+            status: ProposalStatus.SELECTED,
+        });
+
+        if (selectedProposalDocs.length === 0) {
+            return {
+                items: [],
+                pagination: { page: safePage, pageSize: safePageSize, totalItems: 0, totalPages: 0 },
+            };
+        }
+
+        const proposalMap = new Map<string, Proposal>();
+        const selectedProposalObjectIds: Types.ObjectId[] = [];
+        for (const pDoc of selectedProposalDocs) {
+            const entity = ProposalMapper.toEntity(pDoc);
+            if (entity.id) {
+                proposalMap.set(entity.id, entity);
+                selectedProposalObjectIds.push(pDoc._id);
+            }
+        }
+
+        const query: IssueFilter = {
+            selectedProposalId: { $in: selectedProposalObjectIds },
+            status: IssueStatus.GOAL_REACHED,
+            "fundingSnapshot.fundingType": ProposalFundingType.COMMUNITY_FUNDING,
+        };
+
+        if (filters?.search && filters.search.trim().length > 0) {
+            const escaped = filters.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const regex = new RegExp(escaped, "i");
+            query.$or = [
+                { title: regex },
+                { description: regex },
+                { "location.city": regex },
+                { "location.address": regex },
+            ];
+        }
+
+        const skip = (safePage - 1) * safePageSize;
+        const [docs, totalItems] = await Promise.all([
+            IssueModel.find(query)
+                .sort({ goalReachedAt: -1, updatedAt: -1 })
+                .skip(skip)
+                .limit(safePageSize)
+                .populate("category", "name"),
+            IssueModel.countDocuments(query),
+        ]);
+
+        const items: ProviderGoalReachedIssueItem[] = [];
+        for (const doc of docs) {
+            const issue = IssueMapper.toEntity(doc);
+            const selectedProposal = issue.selectedProposalId
+                ? proposalMap.get(issue.selectedProposalId)
+                : undefined;
+            if (selectedProposal) {
+                items.push({ issue, selectedProposal });
+            }
+        }
+
+        return {
+            items,
+            pagination: {
+                page: safePage,
+                pageSize: safePageSize,
+                totalItems,
+                totalPages: totalItems === 0 ? 0 : Math.ceil(totalItems / safePageSize),
+            },
+        };
+    }
+
+    async findAdminFundReleaseIssues(
+        page: number,
+        pageSize: number,
+        filters?: { search?: string | undefined }
+    ): Promise<PaginatedResult<AdminFundReleaseIssueItem>> {
+        const safePage = Number.isInteger(page) && page > 0 ? page : 1;
+        const safePageSize = Number.isInteger(pageSize) && pageSize > 0 ? Math.min(pageSize, 50) : 10;
+
+        const query: IssueFilter = {
+            status: IssueStatus.GOAL_REACHED,
+            "fundingSnapshot.fundingType": ProposalFundingType.COMMUNITY_FUNDING,
+            selectedProposalId: { $exists: true, $ne: null },
+            "executionDetails.expectedStartDate": { $exists: true, $ne: null },
+        };
+
+        if (filters?.search && filters.search.trim().length > 0) {
+            const escaped = filters.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const regex = new RegExp(escaped, "i");
+            query.$or = [
+                { title: regex },
+                { description: regex },
+                { "location.city": regex },
+                { "location.address": regex },
+            ];
+        }
+
+        const skip = (safePage - 1) * safePageSize;
+        const [docs, totalItems] = await Promise.all([
+            IssueModel.find(query)
+                .sort({ "executionDetails.expectedStartDateSubmittedAt": -1, goalReachedAt: -1, updatedAt: -1 })
+                .skip(skip)
+                .limit(safePageSize)
+                .populate("category", "name"),
+            IssueModel.countDocuments(query),
+        ]);
+
+        if (docs.length === 0) {
+            return {
+                items: [],
+                pagination: {
+                    page: safePage,
+                    pageSize: safePageSize,
+                    totalItems,
+                    totalPages: totalItems === 0 ? 0 : Math.ceil(totalItems / safePageSize),
+                },
+            };
+        }
+
+        const proposalIds = docs
+            .map((d) => d.selectedProposalId)
+            .filter((id): id is Types.ObjectId => Boolean(id));
+
+        const proposalDocs = await ProposalModel.find({
+            _id: { $in: proposalIds },
+            status: ProposalStatus.SELECTED,
+        });
+
+        const proposalMap = new Map<string, Proposal>();
+        const providerIdSet = new Set<string>();
+        for (const pDoc of proposalDocs) {
+            const entity = ProposalMapper.toEntity(pDoc);
+            if (entity.id) {
+                proposalMap.set(entity.id, entity);
+                providerIdSet.add(entity.providerId);
+            }
+        }
+
+        const providerObjectIds = Array.from(providerIdSet)
+            .filter((id) => Types.ObjectId.isValid(id))
+            .map((id) => new Types.ObjectId(id));
+
+        const providerDocs = providerObjectIds.length > 0
+            ? await UserModel.find({ _id: { $in: providerObjectIds } }).select(
+                "fullName roles activeMode isVerified authProvider accountStatus providerProfile.identity providerProfile.documents.profileImage providerProfile.documents.logo providerProfile.organizationProfile providerProfile.volunteerGroupProfile providerProfile.status"
+            )
+            : [];
+
+        const providerMap = new Map<string, User>();
+        for (const uDoc of providerDocs) {
+            const userEntity = UserMapper.toEntity(uDoc);
+            if (userEntity.id) {
+                providerMap.set(userEntity.id, userEntity);
+            }
+        }
+
+        const items: AdminFundReleaseIssueItem[] = [];
+        for (const doc of docs) {
+            const issue = IssueMapper.toEntity(doc);
+            if (!issue.selectedProposalId) continue;
+            const selectedProposal = proposalMap.get(issue.selectedProposalId);
+            if (!selectedProposal) continue;
+            const providerUser = providerMap.get(selectedProposal.providerId) ?? null;
+            items.push({ issue, selectedProposal, providerUser });
+        }
+
+        return {
+            items,
+            pagination: {
+                page: safePage,
+                pageSize: safePageSize,
+                totalItems,
+                totalPages: totalItems === 0 ? 0 : Math.ceil(totalItems / safePageSize),
+            },
+        };
     }
 }

@@ -1,4 +1,7 @@
 import axiosInstance from "../../../api/axios";
+import { ApiEndpoints } from "../../../shared/constants/apiEndpoints";
+import type { PaginationMeta } from "../../../shared/types/Pagination";
+import type { Issue } from "../../issues/types/issue";
 
 export interface ProviderWalletData {
   id: string;
@@ -41,6 +44,28 @@ export interface AssignedWorkIssueItem {
 }
 
 export const providerExecutionService = {
+  async getGoalReachedProjects(
+    params: { page: number; pageSize: number; search?: string },
+    signal?: AbortSignal
+  ) {
+    const queryParams: Record<string, string | number> = {
+      page: params.page,
+      pageSize: params.pageSize,
+    };
+    if (params.search?.trim()) {
+      queryParams.search = params.search.trim();
+    }
+
+    const res = await axiosInstance.get(ApiEndpoints.PROVIDER.GOAL_REACHED, {
+      params: queryParams,
+      signal,
+    });
+    return {
+      issues: (res.data.issues ?? res.data.data ?? []) as Issue[],
+      pagination: res.data.pagination as PaginationMeta,
+    };
+  },
+
   async getAssignedWork(page = 1, limit = 10) {
     const res = await axiosInstance.get("/provider/assigned-work", { params: { page, limit } });
     return res.data.data as {
@@ -78,10 +103,13 @@ export const providerExecutionService = {
   },
 
   async submitExpectedStartDate(issueId: string, expectedStartDate: string) {
-    const res = await axiosInstance.post(`/provider/issues/${issueId}/expected-start-date`, {
-      expectedStartDate,
-    });
-    return res.data.data;
+    const res = await axiosInstance.post(
+      ApiEndpoints.PROVIDER.EXPECTED_START_DATE(issueId),
+      {
+        expectedStartDate,
+      }
+    );
+    return (res.data.issue ?? res.data.data) as Issue;
   },
 
   async submitCompletionProof(

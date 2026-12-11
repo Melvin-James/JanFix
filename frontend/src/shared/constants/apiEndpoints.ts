@@ -47,6 +47,7 @@ export const ApiEndpoints = {
     ISSUES: "/admin/issues",
     CATEGORIES: "/admin/categories",
     PROPOSALS: "/admin/proposals",
+    FUND_RELEASES: "/admin/fund-releases",
   },
   PROVIDER: {
     BASE: "/provider",
@@ -56,6 +57,9 @@ export const ApiEndpoints = {
     CATEGORIES: "/provider/categories",
     ACTIVATE: "/provider/activate",
     ISSUES: "/provider/issues",
+    GOAL_REACHED: "/provider/goal-reached",
+    EXPECTED_START_DATE: (issueId: string) =>
+      `/provider/issues/${issueId}/expected-start-date`,
   },
   UPLOAD: "/upload",
 } as const;
