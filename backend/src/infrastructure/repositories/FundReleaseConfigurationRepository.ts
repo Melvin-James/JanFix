@@ -213,6 +213,12 @@ export class FundReleaseConfigurationRepository {
                 ],
                 { session }
             );
+            if (!inserted) {
+                throw new ApiError(
+                    HttpStatusCode.INTERNAL_SERVER_ERROR,
+                    "Failed to create fund release configuration."
+                );
+            }
             createdDoc = inserted;
             await session.commitTransaction();
         } catch (err) {

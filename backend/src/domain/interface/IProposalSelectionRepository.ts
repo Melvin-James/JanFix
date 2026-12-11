@@ -16,6 +16,7 @@ export type ProposalSelectionFailureReason =
     | "PROPOSAL_NOT_SUBMITTED"
     | "CONCURRENT_CONFLICT"
     | "INVALID_FUNDING_TYPE"
+    | "INVALID_STATE";
 
 export class ProposalSelectionError extends Error {
     constructor(
