@@ -7,7 +7,9 @@ import {
   AlertCircle,
   MessageSquare,
   ShieldAlert,
+  Camera,
 } from "lucide-react";
+import toast from "react-hot-toast";
 import {
   ConfirmationModal,
   RejectReasonModal,
@@ -19,9 +21,12 @@ import { IssueDetailsContent } from "../../issues/components/IssueDetailsContent
 import { IssueCommentsModal } from "../../issues/components/IssueCommentsModal";
 import { getIssueById } from "../../issues/services/issueService";
 import { approveIssue, rejectIssue } from "../services/adminService";
+import { adminExecutionService } from "../services/adminExecutionService";
 import { getIssueAIAnalysis, triggerIssueAIAnalysis } from "../services/adminAIService";
 import type { Issue } from "../../issues/types/issue";
 import type { IssueAIAnalysis } from "../types/adminAITypes";
+import { formatDate } from "../../../utils/date";
+import { formatPaiseToINR } from "../utils/currency";
 
 export const AdminIssueDetailsPage: React.FC = () => {
   const { issueId } = useParams<{ issueId: string }>();
@@ -46,6 +51,14 @@ export const AdminIssueDetailsPage: React.FC = () => {
   const [actionError, setActionError] = useState("");
 
   const [isCommentsOpen, setIsCommentsOpen] = useState(false);
+
+  // Completion proof review state
+  const [completionApproveOpen, setCompletionApproveOpen] = useState(false);
+  const [completionRejectOpen, setCompletionRejectOpen] = useState(false);
+  const [completionRejectionReason, setCompletionRejectionReason] = useState("");
+  const [completionRejectError, setCompletionRejectError] = useState("");
+  const [isReviewingCompletion, setIsReviewingCompletion] = useState(false);
+  const [completionActionError, setCompletionActionError] = useState("");
 
   useEffect(() => {
     let isMounted = true;
@@ -157,6 +170,58 @@ export const AdminIssueDetailsPage: React.FC = () => {
     }
   };
 
+  const handleConfirmApproveCompletion = async () => {
+    if (!issue) return;
+    try {
+      setIsReviewingCompletion(true);
+      setCompletionActionError("");
+      await adminExecutionService.reviewCompletion(issue.id, "APPROVE");
+      const refreshed = await getIssueById(issue.id);
+      setIssue(refreshed.issue);
+      setCompletionApproveOpen(false);
+      toast.success("Completion approved and final release credited.");
+      setActionSuccess("Completion approved and issue marked RESOLVED.");
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data
+          ?.message || "Failed to approve completion.";
+      setCompletionActionError(msg);
+      toast.error(msg);
+    } finally {
+      setIsReviewingCompletion(false);
+    }
+  };
+
+  const handleConfirmRejectCompletion = async () => {
+    if (!issue) return;
+    const trimmed = completionRejectionReason.trim();
+    if (!trimmed) {
+      setCompletionRejectError("Rejection reason is required.");
+      return;
+    }
+    try {
+      setIsReviewingCompletion(true);
+      setCompletionActionError("");
+      await adminExecutionService.reviewCompletion(issue.id, "REJECT", trimmed);
+      const refreshed = await getIssueById(issue.id);
+      setIssue(refreshed.issue);
+      setCompletionRejectOpen(false);
+      setCompletionRejectionReason("");
+      setCompletionRejectError("");
+      toast.success("Completion proof rejected.");
+      setActionSuccess("Completion proof rejected and provider notified.");
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data
+          ?.message || "Failed to reject completion proof.";
+      setCompletionRejectError(msg);
+      setCompletionActionError(msg);
+      toast.error(msg);
+    } finally {
+      setIsReviewingCompletion(false);
+    }
+  };
+
   if (loadingIssue) {
     return <AdminLoadingState message="Loading issue details & AI analysis..." />;
   }
@@ -170,6 +235,14 @@ export const AdminIssueDetailsPage: React.FC = () => {
   }
 
   const canModerate = issue.status === "REPORTED";
+  const completionProofs = issue.executionDetails?.completionProofs ?? [];
+  const completionStatus = issue.executionDetails?.completionStatus;
+  const showCompletionPanel =
+    issue.status === "PLANNED" &&
+    (completionProofs.length > 0 || Boolean(completionStatus));
+  const isCommunityFunded =
+    issue.fundingSnapshot?.fundingType === "COMMUNITY_FUNDING";
+  const finalReleasePaise = issue.fundingSnapshot?.finalReleasePaise ?? 0;
 
   return (
     <div className="p-6 space-y-6">
@@ -262,6 +335,103 @@ export const AdminIssueDetailsPage: React.FC = () => {
         </div>
       )}
 
+      {/* Completion Proof Verification Panel */}
+      {showCompletionPanel && (
+        <div
+          id="completion-review"
+          className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100 pb-3">
+            <div>
+              <div className="flex items-center gap-2 text-slate-900 font-semibold">
+                <Camera className="h-4 w-4 text-amber-600" />
+                <span>Completion Proof Review</span>
+                {completionStatus && (
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold border ${
+                      completionStatus === "PENDING"
+                        ? "border-amber-200 bg-amber-50 text-amber-800"
+                        : completionStatus === "REJECTED"
+                        ? "border-red-200 bg-red-50 text-red-700"
+                        : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                    }`}
+                  >
+                    {completionStatus}
+                  </span>
+                )}
+              </div>
+              {issue.executionDetails?.completionSubmittedAt && (
+                <p className="text-xs text-slate-500 mt-1">
+                  Submitted on {formatDate(issue.executionDetails.completionSubmittedAt)}
+                  {isCommunityFunded && finalReleasePaise > 0
+                    ? ` • Approving releases ${formatPaiseToINR(finalReleasePaise)} to provider wallet`
+                    : ""}
+                </p>
+              )}
+            </div>
+
+            {completionStatus === "PENDING" && (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCompletionActionError("");
+                    setCompletionApproveOpen(true);
+                  }}
+                  disabled={isReviewingCompletion}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>Approve Completion</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCompletionRejectionReason("");
+                    setCompletionRejectError("");
+                    setCompletionActionError("");
+                    setCompletionRejectOpen(true);
+                  }}
+                  disabled={isReviewingCompletion}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50 cursor-pointer"
+                >
+                  <XCircle className="h-4 w-4" />
+                  <span>Reject Proof</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {completionStatus === "REJECTED" &&
+            issue.executionDetails?.completionRejectionReason && (
+              <div className="rounded-lg border border-red-200 bg-red-50/70 p-3 text-xs text-red-800">
+                <strong>Rejection Reason:</strong>{" "}
+                {issue.executionDetails.completionRejectionReason}
+              </div>
+            )}
+
+          {completionProofs.length > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {completionProofs.map((proof, idx) => (
+                <a
+                  key={proof.key || idx}
+                  href={proof.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="group relative aspect-video overflow-hidden rounded-lg border border-slate-200 bg-slate-100"
+                >
+                  <img
+                    src={proof.url}
+                    alt={`Completion proof ${idx + 1}`}
+                    className="h-full w-full object-cover group-hover:scale-105 transition-transform"
+                  />
+                </a>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* JanAI Community Analysis Section */}
       <JanAICommunityAnalysisCard
         analysis={analysis}
@@ -328,6 +498,50 @@ export const AdminIssueDetailsPage: React.FC = () => {
         isOpen={isCommentsOpen}
         onClose={() => setIsCommentsOpen(false)}
         issue={issue}
+      />
+
+      {/* Completion Approve Confirmation Modal */}
+      <ConfirmationModal
+        isOpen={completionApproveOpen}
+        title="Approve Completion Proof"
+        message={
+          isCommunityFunded && finalReleasePaise > 0
+            ? `Approve completion proof for "${issue.title}"? This will mark the issue RESOLVED and credit ${formatPaiseToINR(finalReleasePaise)} (final completion release) to the provider's internal JanFix wallet.`
+            : `Approve completion proof for "${issue.title}"? This will mark the issue RESOLVED.`
+        }
+        confirmLabel="Confirm Approval"
+        cancelLabel="Cancel"
+        loadingLabel="Approving..."
+        variant="primary"
+        isLoading={isReviewingCompletion}
+        errorMessage={completionActionError}
+        onConfirm={handleConfirmApproveCompletion}
+        onClose={() => {
+          if (!isReviewingCompletion) setCompletionApproveOpen(false);
+        }}
+      />
+
+      {/* Completion Reject Reason Modal */}
+      <RejectReasonModal
+        isOpen={completionRejectOpen}
+        title="Reject Completion Proof"
+        subtitle={`Explain what needs to be corrected in the completion proof for "${issue.title}".`}
+        placeholder="Provide clear feedback for the service provider..."
+        rejectionReason={completionRejectionReason}
+        rejectError={completionRejectError || completionActionError}
+        isRejecting={isReviewingCompletion}
+        confirmButtonText="Confirm Rejection"
+        cancelButtonText="Cancel"
+        maxLength={1000}
+        onReasonChange={(val) => {
+          setCompletionRejectionReason(val);
+          setCompletionRejectError("");
+          setCompletionActionError("");
+        }}
+        onConfirm={handleConfirmRejectCompletion}
+        onClose={() => {
+          if (!isReviewingCompletion) setCompletionRejectOpen(false);
+        }}
       />
     </div>
   );

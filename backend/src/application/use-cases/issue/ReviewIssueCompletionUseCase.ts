@@ -152,7 +152,6 @@ export class ReviewIssueCompletionUseCase {
                 "executionDetails.completionStatus": "APPROVED",
                 "executionDetails.completionReviewedBy": new Types.ObjectId(adminUserId),
                 "executionDetails.completionReviewedAt": now,
-                "executionDetails.completionRejectionReason": undefined,
             };
 
             const filter: Record<string, unknown> = {
@@ -169,7 +168,10 @@ export class ReviewIssueCompletionUseCase {
 
             const approvedDoc = await IssueModel.findOneAndUpdate(
                 filter,
-                { $set: setFields },
+                {
+                    $set: setFields,
+                    $unset: { "executionDetails.completionRejectionReason": 1 },
+                },
                 { returnDocument: "after", session }
             ).populate("category");
 
@@ -197,8 +199,19 @@ export class ReviewIssueCompletionUseCase {
 
             await session.commitTransaction();
             updatedEntity = IssueMapper.toEntity(approvedDoc);
-        } catch (err) {
+        } catch (err: unknown) {
             await session.abortTransaction();
+            const mongoErr = err as { code?: number; errorLabels?: string[] };
+            if (
+                mongoErr?.code === 11000 ||
+                mongoErr?.code === 112 ||
+                mongoErr?.errorLabels?.includes("TransientTransactionError")
+            ) {
+                throw new ApiError(
+                    HttpStatusCode.CONFLICT,
+                    "Final completion release has already been credited or is being processed concurrently."
+                );
+            }
             throw err;
         } finally {
             session.endSession();

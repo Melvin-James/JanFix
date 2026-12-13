@@ -12,6 +12,82 @@ export interface AdminFundReleaseItem extends Issue {
   selectedProvider?: AdminFundReleaseProvider;
 }
 
+export interface AdminProviderReleasesSummary {
+  readyToReleaseCount: number;
+  awaitingCompletionCount: number;
+  totalReleasedPaise: number;
+  totalReleasedRupees: number;
+  totalTransactionsCount: number;
+  operationalSupportReleasedPaise: number;
+  completionReleasePaise: number;
+}
+
+export interface OperationalSupportTransactionSummary {
+  id: string;
+  amountPaise: number;
+  amountRupees: number;
+  status: "COMPLETED";
+  description: string;
+  createdAt: string;
+  releasedById: string;
+  releasedByName: string;
+}
+
+export interface AdminAwaitingCompletionItem extends AdminFundReleaseItem {
+  operationalSupportTransaction?: OperationalSupportTransactionSummary;
+}
+
+export interface AdminReleaseHistoryItem {
+  id: string;
+  type: "OPERATIONAL_SUPPORT" | "COMPLETION_RELEASE";
+  direction: "CREDIT";
+  status: "COMPLETED";
+  amountPaise: number;
+  amountRupees: number;
+  description: string;
+  createdAt: string;
+  proposalId: string;
+  provider: {
+    id: string;
+    displayName: string;
+    providerType?: string;
+  };
+  issue: {
+    id: string;
+    title: string;
+    status: string;
+    categoryName?: string;
+    locationSummary?: string;
+  };
+  releasedBy: {
+    id: string;
+    fullName: string;
+  };
+}
+
+export interface OperationalSupportReleaseResult {
+  issue: Issue;
+  wallet: {
+    id: string;
+    providerUserId: string;
+    balancePaise: number;
+    totalCreditedPaise: number;
+  };
+  transaction: {
+    id: string;
+    providerUserId: string;
+    issueId: string;
+    proposalId: string;
+    type: "OPERATIONAL_SUPPORT" | "COMPLETION_RELEASE";
+    direction: "CREDIT";
+    amountPaise: number;
+    status: "COMPLETED";
+    description: string;
+    releasedBy: string;
+    createdAt: string;
+  };
+}
+
 export interface AdminNocItem {
   id: string;
   title: string;
@@ -71,6 +147,21 @@ export const adminExecutionService = {
     params: { page: number; pageSize: number; search?: string },
     signal?: AbortSignal
   ) {
+    return this.getReadyToRelease(params, signal);
+  },
+
+  async getProviderReleasesSummary(signal?: AbortSignal) {
+    const res = await axiosInstance.get(
+      ApiEndpoints.ADMIN.PROVIDER_RELEASES_SUMMARY,
+      { signal }
+    );
+    return res.data.data as AdminProviderReleasesSummary;
+  },
+
+  async getReadyToRelease(
+    params: { page: number; pageSize: number; search?: string },
+    signal?: AbortSignal
+  ) {
     const queryParams: Record<string, string | number> = {
       page: params.page,
       pageSize: params.pageSize,
@@ -79,12 +170,83 @@ export const adminExecutionService = {
       queryParams.search = params.search.trim();
     }
 
-    const res = await axiosInstance.get(ApiEndpoints.ADMIN.FUND_RELEASES, {
-      params: queryParams,
-      signal,
-    });
+    const res = await axiosInstance.get(
+      ApiEndpoints.ADMIN.PROVIDER_RELEASES_READY,
+      {
+        params: queryParams,
+        signal,
+      }
+    );
     return {
       issues: (res.data.issues ?? res.data.data ?? []) as AdminFundReleaseItem[],
+      pagination: res.data.pagination as PaginationMeta,
+    };
+  },
+
+  async getAwaitingCompletion(
+    params: {
+      page: number;
+      pageSize: number;
+      search?: string;
+      completionStatus?: "ALL" | "PENDING" | "REJECTED" | "NOT_SUBMITTED";
+    },
+    signal?: AbortSignal
+  ) {
+    const queryParams: Record<string, string | number> = {
+      page: params.page,
+      pageSize: params.pageSize,
+    };
+    if (params.search?.trim()) {
+      queryParams.search = params.search.trim();
+    }
+    if (params.completionStatus && params.completionStatus !== "ALL") {
+      queryParams.completionStatus = params.completionStatus;
+    }
+
+    const res = await axiosInstance.get(
+      ApiEndpoints.ADMIN.PROVIDER_RELEASES_AWAITING,
+      {
+        params: queryParams,
+        signal,
+      }
+    );
+    return {
+      issues: (res.data.issues ?? res.data.data ?? []) as AdminAwaitingCompletionItem[],
+      pagination: res.data.pagination as PaginationMeta,
+    };
+  },
+
+  async getReleaseHistory(
+    params: {
+      page: number;
+      pageSize: number;
+      search?: string;
+      type?: "ALL" | "OPERATIONAL_SUPPORT" | "COMPLETION_RELEASE";
+      status?: "ALL" | "COMPLETED";
+      startDate?: string;
+      endDate?: string;
+    },
+    signal?: AbortSignal
+  ) {
+    const queryParams: Record<string, string | number> = {
+      page: params.page,
+      pageSize: params.pageSize,
+    };
+    if (params.search?.trim()) queryParams.search = params.search.trim();
+    if (params.type && params.type !== "ALL") queryParams.type = params.type;
+    if (params.status && params.status !== "ALL") queryParams.status = params.status;
+    if (params.startDate) queryParams.startDate = params.startDate;
+    if (params.endDate) queryParams.endDate = params.endDate;
+
+    const res = await axiosInstance.get(
+      ApiEndpoints.ADMIN.PROVIDER_RELEASES_HISTORY,
+      {
+        params: queryParams,
+        signal,
+      }
+    );
+    return {
+      transactions: (res.data.transactions ?? res.data.data ?? []) as AdminReleaseHistoryItem[],
       pagination: res.data.pagination as PaginationMeta,
     };
   },
@@ -134,8 +296,10 @@ export const adminExecutionService = {
   },
 
   async releaseOperationalSupport(issueId: string) {
-    const res = await axiosInstance.post(`/admin/issues/${issueId}/operational-support/release`);
-    return res.data.data;
+    const res = await axiosInstance.post(
+      ApiEndpoints.ADMIN.RELEASE_OPERATIONAL_SUPPORT(issueId)
+    );
+    return res.data.data as OperationalSupportReleaseResult;
   },
 
   async reviewCompletion(
@@ -143,11 +307,14 @@ export const adminExecutionService = {
     decision: "APPROVE" | "REJECT",
     rejectionReason?: string
   ) {
-    const res = await axiosInstance.post(`/admin/issues/${issueId}/completion/review`, {
-      decision,
-      rejectionReason,
-    });
-    return res.data.data;
+    const res = await axiosInstance.post(
+      ApiEndpoints.ADMIN.REVIEW_COMPLETION(issueId),
+      {
+        decision,
+        rejectionReason,
+      }
+    );
+    return res.data.data as Issue;
   },
 
   async getReleaseSettings() {

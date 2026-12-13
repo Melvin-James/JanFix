@@ -17,6 +17,9 @@ import { SubmitCompletionProofUseCase } from "../../../application/use-cases/iss
 import { ReviewIssueCompletionUseCase } from "../../../application/use-cases/issue/ReviewIssueCompletionUseCase.ts";
 import { GetProviderGoalReachedUseCase } from "../../../application/use-cases/provider/GetProviderGoalReachedUseCase.ts";
 import { GetAdminFundReleasesUseCase } from "../../../application/use-cases/admin/GetAdminFundReleasesUseCase.ts";
+import { GetAdminProviderReleasesSummaryUseCase } from "../../../application/use-cases/admin/GetAdminProviderReleasesSummaryUseCase.ts";
+import { GetAdminAwaitingCompletionUseCase } from "../../../application/use-cases/admin/GetAdminAwaitingCompletionUseCase.ts";
+import { GetAdminReleaseHistoryUseCase } from "../../../application/use-cases/admin/GetAdminReleaseHistoryUseCase.ts";
 import { IssueModel } from "../../../infrastructure/models/IssueModel.ts";
 import { ProposalModel } from "../../../infrastructure/models/ProposalModel.ts";
 import { S3StorageService } from "../../../infrastructure/storage/S3StorageService.ts";
@@ -117,7 +120,8 @@ export class IssueExecutionController {
                 issueRepo,
                 proposalRepo,
                 walletRepo,
-                notificationRepo
+                notificationRepo,
+                userRepo
             );
             const result = await useCase.execute(issueId, adminId);
 
@@ -647,6 +651,121 @@ export class IssueExecutionController {
                 "issues",
                 HttpStatusCode.OK,
                 "Fund releases queue fetched."
+            );
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    async getProviderReleasesSummary(_req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const useCase = new GetAdminProviderReleasesSummaryUseCase(issueRepo, walletRepo);
+            const summary = await useCase.execute();
+            sendSuccess(res, summary, "Provider releases summary fetched.");
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    async getProviderReleasesAwaitingCompletion(
+        req: Request,
+        res: Response,
+        next: NextFunction
+    ): Promise<void> {
+        try {
+            const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
+            const rawPageSize = req.query.pageSize ?? req.query.limit ?? "10";
+            const pageSize = Math.min(50, Math.max(1, parseInt(String(rawPageSize), 10) || 10));
+            const search = typeof req.query.search === "string" ? req.query.search.trim() : undefined;
+            const rawCompletionStatus =
+                typeof req.query.completionStatus === "string" ? req.query.completionStatus : undefined;
+            const completionStatus =
+                rawCompletionStatus === "PENDING" ||
+                rawCompletionStatus === "REJECTED" ||
+                rawCompletionStatus === "NOT_SUBMITTED" ||
+                rawCompletionStatus === "ALL"
+                    ? rawCompletionStatus
+                    : undefined;
+
+            const useCase = new GetAdminAwaitingCompletionUseCase(issueRepo, storageService);
+            const result = await useCase.execute(page, pageSize, {
+                search,
+                completionStatus,
+            });
+
+            sendPaginated(
+                res,
+                result.items,
+                result.pagination,
+                "issues",
+                HttpStatusCode.OK,
+                "Awaiting completion projects fetched."
+            );
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    async getProviderReleasesHistory(
+        req: Request,
+        res: Response,
+        next: NextFunction
+    ): Promise<void> {
+        try {
+            const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
+            const rawPageSize = req.query.pageSize ?? req.query.limit ?? "10";
+            const pageSize = Math.min(50, Math.max(1, parseInt(String(rawPageSize), 10) || 10));
+            const search = typeof req.query.search === "string" ? req.query.search.trim() : undefined;
+
+            const rawType = typeof req.query.type === "string" ? req.query.type : undefined;
+            const type =
+                rawType === "OPERATIONAL_SUPPORT" ||
+                rawType === "COMPLETION_RELEASE" ||
+                rawType === "ALL"
+                    ? rawType
+                    : undefined;
+
+            const rawStatus = typeof req.query.status === "string" ? req.query.status : undefined;
+            const status = rawStatus === "COMPLETED" || rawStatus === "ALL" ? rawStatus : undefined;
+
+            let startDate: Date | undefined;
+            if (typeof req.query.startDate === "string" && req.query.startDate.trim()) {
+                const raw = req.query.startDate.trim();
+                const parsed = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+                    ? new Date(`${raw}T00:00:00.000Z`)
+                    : new Date(raw);
+                if (!Number.isNaN(parsed.getTime())) {
+                    startDate = parsed;
+                }
+            }
+
+            let endDate: Date | undefined;
+            if (typeof req.query.endDate === "string" && req.query.endDate.trim()) {
+                const raw = req.query.endDate.trim();
+                const parsed = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+                    ? new Date(`${raw}T23:59:59.999Z`)
+                    : new Date(raw);
+                if (!Number.isNaN(parsed.getTime())) {
+                    endDate = parsed;
+                }
+            }
+
+            const useCase = new GetAdminReleaseHistoryUseCase(walletRepo);
+            const result = await useCase.execute(page, pageSize, {
+                search,
+                type,
+                status,
+                startDate,
+                endDate,
+            });
+
+            sendPaginated(
+                res,
+                result.items,
+                result.pagination,
+                "transactions",
+                HttpStatusCode.OK,
+                "Provider release history fetched."
             );
         } catch (err) {
             next(err);

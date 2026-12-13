@@ -83,6 +83,11 @@ export interface IssueExecutionDetailsDTO {
     expectedStartDate?: string | undefined;
     expectedStartDateSubmittedAt?: string | undefined;
     plannedAt?: string | undefined;
+    completionProofs?: UploadedFile[] | undefined;
+    completionSubmittedAt?: string | undefined;
+    completionStatus?: "PENDING" | "APPROVED" | "REJECTED" | undefined;
+    completionReviewedAt?: string | undefined;
+    completionRejectionReason?: string | undefined;
 }
 
 export interface IssueResponseDTO {

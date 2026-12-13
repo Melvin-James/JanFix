@@ -59,6 +59,12 @@ export const ApiEndpoints = {
     PROPOSAL_AI_SUMMARY: "/proposals/issues/:issueId/proposals/:proposalId/ai-summary",
     SELECT_PROPOSAL: "/proposals/issues/:issueId/select/:proposalId",
     FUND_RELEASES: "/fund-releases",
+    PROVIDER_RELEASES_SUMMARY: "/provider-releases/summary",
+    PROVIDER_RELEASES_READY: "/provider-releases/ready",
+    PROVIDER_RELEASES_AWAITING: "/provider-releases/awaiting-completion",
+    PROVIDER_RELEASES_HISTORY: "/provider-releases/history",
+    RELEASE_OPERATIONAL_SUPPORT: "/issues/:issueId/operational-support/release",
+    REVIEW_COMPLETION: "/issues/:issueId/completion/review",
   },
   UPLOAD: {
     BASE: "/api/v1/upload",

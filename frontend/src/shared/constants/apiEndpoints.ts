@@ -48,6 +48,15 @@ export const ApiEndpoints = {
     CATEGORIES: "/admin/categories",
     PROPOSALS: "/admin/proposals",
     FUND_RELEASES: "/admin/fund-releases",
+    PROVIDER_RELEASES: "/admin/provider-releases",
+    PROVIDER_RELEASES_SUMMARY: "/admin/provider-releases/summary",
+    PROVIDER_RELEASES_READY: "/admin/provider-releases/ready",
+    PROVIDER_RELEASES_AWAITING: "/admin/provider-releases/awaiting-completion",
+    PROVIDER_RELEASES_HISTORY: "/admin/provider-releases/history",
+    RELEASE_OPERATIONAL_SUPPORT: (issueId: string) =>
+      `/admin/issues/${issueId}/operational-support/release`,
+    REVIEW_COMPLETION: (issueId: string) =>
+      `/admin/issues/${issueId}/completion/review`,
   },
   PROVIDER: {
     BASE: "/provider",

@@ -125,9 +125,27 @@ export const NotificationBell: React.FC = () => {
     ) {
       return {
         to: item.issueId
-          ? `/admin/fund-releases?issueId=${item.issueId}`
-          : "/admin/fund-releases",
-        label: "View Fund Releases",
+          ? `/admin/provider-releases?tab=ready&issueId=${item.issueId}`
+          : "/admin/provider-releases",
+        label: "View Provider Releases",
+      };
+    }
+
+    if (
+      item.type === "COMPLETION_PROOF_SUBMITTED" &&
+      (isAdmin || isAdminContext) &&
+      item.issueId
+    ) {
+      return {
+        to: `/admin/issues/${item.issueId}`,
+        label: "Review Completion Proof",
+      };
+    }
+
+    if (item.type === "OPERATIONAL_SUPPORT_RELEASED" && isProviderContext) {
+      return {
+        to: "/provider/wallet",
+        label: "View Wallet",
       };
     }
 

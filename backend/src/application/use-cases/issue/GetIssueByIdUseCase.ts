@@ -288,9 +288,21 @@ export class GetIssueByIdUseCase implements IGetIssueByIdUseCase {
             includeRejectionReason: isCreator || isAdmin,
         });
 
+        const refreshedCompletionProofs = response.executionDetails?.completionProofs?.length
+            ? await refreshUploadedFileUrls(response.executionDetails.completionProofs, this._storageService)
+            : undefined;
+
         return {
             ...response,
             images: await refreshUploadedFileUrls(response.images, this._storageService),
+            ...(response.executionDetails
+                ? {
+                    executionDetails: {
+                        ...response.executionDetails,
+                        ...(refreshedCompletionProofs ? { completionProofs: refreshedCompletionProofs } : {}),
+                    },
+                }
+                : {}),
             selectedProposal: selectedProposalDTO,
             selectedProvider: selectedProviderDTO,
             timelineEvents,
