@@ -20,7 +20,7 @@ const navigation = [
   { label: "NOC Management", icon: FileText, to: "/admin/noc-management" },
   { label: "Proposals", icon: ClipboardCheck, to: "/admin/proposals" },
   { label: "JanFix Funds", icon: HandCoins, to: "/admin/funds" },
-  { label: "Fund Releases", icon: HandCoins, to: "/admin/fund-releases" },
+  { label: "Provider Releases", icon: HandCoins, to: "/admin/provider-releases" },
 //   { label: "Activities", icon: Activity },
   { label: "Users", icon: Users, to:"/admin/users" },
   { label: "Service Providers", icon: Wrench, to:"/admin/service-providers" },

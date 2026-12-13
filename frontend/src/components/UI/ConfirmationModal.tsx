@@ -1,9 +1,11 @@
+import React, { useEffect } from "react";
 import { AlertTriangle } from "lucide-react";
 
 export interface ConfirmationModalProps {
   isOpen: boolean;
   title: string;
   message: string;
+  children?: React.ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   loadingLabel?: string;
@@ -18,6 +20,7 @@ export function ConfirmationModal({
   isOpen,
   title,
   message,
+  children,
   confirmLabel = "Confirm",
   cancelLabel = "Cancel",
   loadingLabel,
@@ -27,6 +30,17 @@ export function ConfirmationModal({
   onConfirm,
   onClose,
 }: ConfirmationModalProps) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isLoading) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, isLoading, onClose]);
+
   if (!isOpen) return null;
 
   const confirmBtnStyles =
@@ -35,7 +49,12 @@ export function ConfirmationModal({
       : "bg-blue-600 hover:bg-blue-700 text-white";
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 px-4">
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 px-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="confirmation-modal-title"
+    >
       <div className="w-full max-w-md rounded-lg bg-white shadow-xl overflow-hidden">
         <div className="border-b border-slate-200 px-6 py-4 flex items-center gap-3">
           {variant === "danger" && (
@@ -44,15 +63,19 @@ export function ConfirmationModal({
             </div>
           )}
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
+            <h2 id="confirmation-modal-title" className="text-lg font-semibold text-slate-900">
+              {title}
+            </h2>
           </div>
         </div>
 
-        <div className="px-6 py-5">
+        <div className="px-6 py-5 space-y-4">
           <p className="text-sm text-slate-600">{message}</p>
 
+          {children}
+
           {errorMessage && (
-            <div className="mt-3 rounded-md bg-red-50 p-3 text-sm text-red-700 border border-red-200">
+            <div className="rounded-md bg-red-50 p-3 text-sm text-red-700 border border-red-200">
               {errorMessage}
             </div>
           )}

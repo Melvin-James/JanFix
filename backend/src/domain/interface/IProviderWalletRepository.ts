@@ -1,9 +1,13 @@
 import type { ClientSession } from "mongoose";
 import type {
+    AdminReleaseHistoryItem,
+    AdminReleaseTotals,
     ProviderWallet,
     ProviderWalletTransaction,
+    WalletTransactionStatus,
     WalletTransactionType,
 } from "../entities/ProviderWallet.ts";
+import type { PaginatedResult } from "../../shared/types/Pagination.ts";
 
 export interface CreditWalletInput {
     providerUserId: string;
@@ -13,6 +17,14 @@ export interface CreditWalletInput {
     amountPaise: number;
     description: string;
     releasedBy: string;
+}
+
+export interface AdminReleaseHistoryFilters {
+    search?: string | undefined;
+    type?: WalletTransactionType | "ALL" | undefined;
+    status?: WalletTransactionStatus | "ALL" | undefined;
+    startDate?: Date | undefined;
+    endDate?: Date | undefined;
 }
 
 export interface IProviderWalletRepository {
@@ -27,4 +39,10 @@ export interface IProviderWalletRepository {
         limit: number
     ): Promise<{ transactions: ProviderWalletTransaction[]; total: number }>;
     hasTransactionForIssue(issueId: string, type: WalletTransactionType): Promise<boolean>;
+    findAdminReleaseHistory(
+        page: number,
+        pageSize: number,
+        filters?: AdminReleaseHistoryFilters
+    ): Promise<PaginatedResult<AdminReleaseHistoryItem>>;
+    getAdminReleaseTotals(): Promise<AdminReleaseTotals>;
 }

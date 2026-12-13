@@ -6,6 +6,7 @@ import type {
     ReviewEligibleIssueItem,
     ProviderGoalReachedIssueItem,
     AdminFundReleaseIssueItem,
+    AdminAwaitingCompletionFilters,
 } from "../../domain/interface/IIssueRepository.ts";
 import type { Issue } from "../../domain/entities/Issue.ts";
 import type { Proposal } from "../../domain/entities/Proposal.ts";
@@ -725,53 +726,75 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
         };
     }
 
-    async findAdminFundReleaseIssues(
-        page: number,
-        pageSize: number,
-        filters?: { search?: string | undefined }
-    ): Promise<PaginatedResult<AdminFundReleaseIssueItem>> {
-        const safePage = Number.isInteger(page) && page > 0 ? page : 1;
-        const safePageSize = Number.isInteger(pageSize) && pageSize > 0 ? Math.min(pageSize, 50) : 10;
-
-        const query: IssueFilter = {
+    private _buildReadyToReleaseBaseQuery(): IssueFilter {
+        return {
             status: IssueStatus.GOAL_REACHED,
             "fundingSnapshot.fundingType": ProposalFundingType.COMMUNITY_FUNDING,
             selectedProposalId: { $exists: true, $ne: null },
             "executionDetails.expectedStartDate": { $exists: true, $ne: null },
+            "fundingSnapshot.operationalSupportReleasedAt": { $exists: false },
+            "fundingSnapshot.operationalSupportPaise": { $gt: 0 },
         };
+    }
 
-        if (filters?.search && filters.search.trim().length > 0) {
-            const escaped = filters.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-            const regex = new RegExp(escaped, "i");
-            query.$or = [
-                { title: regex },
-                { description: regex },
-                { "location.city": regex },
-                { "location.address": regex },
-            ];
+    private _buildAwaitingCompletionBaseQuery(): IssueFilter {
+        return {
+            status: { $in: [IssueStatus.PLANNED, IssueStatus.ONGOING] },
+            "fundingSnapshot.fundingType": ProposalFundingType.COMMUNITY_FUNDING,
+            selectedProposalId: { $exists: true, $ne: null },
+            "fundingSnapshot.operationalSupportReleasedAt": { $exists: true, $ne: null },
+            "fundingSnapshot.finalReleaseCreditedAt": { $exists: false },
+        };
+    }
+
+    private async _applyAdminReleaseSearchFilter(
+        query: IssueFilter,
+        search?: string
+    ): Promise<void> {
+        if (!search || search.trim().length === 0) return;
+
+        const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const regex = new RegExp(escaped, "i");
+
+        const matchingUsers = await UserModel.find({
+            $or: [
+                { fullName: regex },
+                { "providerProfile.identity.providerName": regex },
+            ],
+        })
+            .select("_id")
+            .lean();
+
+        const matchingUserIds = matchingUsers.map((u) => u._id);
+        let matchingProposalIds: Types.ObjectId[] = [];
+        if (matchingUserIds.length > 0) {
+            const proposals = await ProposalModel.find({
+                providerId: { $in: matchingUserIds },
+                status: ProposalStatus.SELECTED,
+            })
+                .select("_id")
+                .lean();
+            matchingProposalIds = proposals.map((p) => p._id);
         }
 
-        const skip = (safePage - 1) * safePageSize;
-        const [docs, totalItems] = await Promise.all([
-            IssueModel.find(query)
-                .sort({ "executionDetails.expectedStartDateSubmittedAt": -1, goalReachedAt: -1, updatedAt: -1 })
-                .skip(skip)
-                .limit(safePageSize)
-                .populate("category", "name"),
-            IssueModel.countDocuments(query),
-        ]);
+        const orConditions: IssueFilter[] = [
+            { title: regex },
+            { description: regex },
+            { "location.city": regex },
+            { "location.address": regex },
+        ];
 
-        if (docs.length === 0) {
-            return {
-                items: [],
-                pagination: {
-                    page: safePage,
-                    pageSize: safePageSize,
-                    totalItems,
-                    totalPages: totalItems === 0 ? 0 : Math.ceil(totalItems / safePageSize),
-                },
-            };
+        if (matchingProposalIds.length > 0) {
+            orConditions.push({ selectedProposalId: { $in: matchingProposalIds } });
         }
+
+        query.$or = orConditions;
+    }
+
+    private async _hydrateAdminReleaseIssues(
+        docs: IssueDocument[]
+    ): Promise<AdminFundReleaseIssueItem[]> {
+        if (docs.length === 0) return [];
 
         const proposalIds = docs
             .map((d) => d.selectedProposalId)
@@ -796,11 +819,12 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
             .filter((id) => Types.ObjectId.isValid(id))
             .map((id) => new Types.ObjectId(id));
 
-        const providerDocs = providerObjectIds.length > 0
-            ? await UserModel.find({ _id: { $in: providerObjectIds } }).select(
-                "fullName roles activeMode isVerified authProvider accountStatus providerProfile.identity providerProfile.documents.profileImage providerProfile.documents.logo providerProfile.organizationProfile providerProfile.volunteerGroupProfile providerProfile.status"
-            )
-            : [];
+        const providerDocs =
+            providerObjectIds.length > 0
+                ? await UserModel.find({ _id: { $in: providerObjectIds } }).select(
+                    "fullName roles activeMode isVerified authProvider accountStatus providerProfile.identity providerProfile.documents.profileImage providerProfile.documents.logo providerProfile.organizationProfile providerProfile.volunteerGroupProfile providerProfile.status"
+                )
+                : [];
 
         const providerMap = new Map<string, User>();
         for (const uDoc of providerDocs) {
@@ -820,6 +844,32 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
             items.push({ issue, selectedProposal, providerUser });
         }
 
+        return items;
+    }
+
+    async findAdminFundReleaseIssues(
+        page: number,
+        pageSize: number,
+        filters?: { search?: string | undefined }
+    ): Promise<PaginatedResult<AdminFundReleaseIssueItem>> {
+        const safePage = Number.isInteger(page) && page > 0 ? page : 1;
+        const safePageSize = Number.isInteger(pageSize) && pageSize > 0 ? Math.min(pageSize, 50) : 10;
+
+        const query = this._buildReadyToReleaseBaseQuery();
+        await this._applyAdminReleaseSearchFilter(query, filters?.search);
+
+        const skip = (safePage - 1) * safePageSize;
+        const [docs, totalItems] = await Promise.all([
+            IssueModel.find(query)
+                .sort({ "executionDetails.expectedStartDateSubmittedAt": -1, goalReachedAt: -1, updatedAt: -1 })
+                .skip(skip)
+                .limit(safePageSize)
+                .populate("category", "name"),
+            IssueModel.countDocuments(query),
+        ]);
+
+        const items = await this._hydrateAdminReleaseIssues(docs);
+
         return {
             items,
             pagination: {
@@ -829,5 +879,56 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
                 totalPages: totalItems === 0 ? 0 : Math.ceil(totalItems / safePageSize),
             },
         };
+    }
+
+    async findAdminAwaitingCompletionIssues(
+        page: number,
+        pageSize: number,
+        filters?: AdminAwaitingCompletionFilters
+    ): Promise<PaginatedResult<AdminFundReleaseIssueItem>> {
+        const safePage = Number.isInteger(page) && page > 0 ? page : 1;
+        const safePageSize = Number.isInteger(pageSize) && pageSize > 0 ? Math.min(pageSize, 50) : 10;
+
+        const query = this._buildAwaitingCompletionBaseQuery();
+
+        if (filters?.completionStatus && filters.completionStatus !== "ALL") {
+            if (filters.completionStatus === "NOT_SUBMITTED") {
+                query["executionDetails.completionStatus"] = { $exists: false };
+            } else {
+                query["executionDetails.completionStatus"] = filters.completionStatus;
+            }
+        }
+
+        await this._applyAdminReleaseSearchFilter(query, filters?.search);
+
+        const skip = (safePage - 1) * safePageSize;
+        const [docs, totalItems] = await Promise.all([
+            IssueModel.find(query)
+                .sort({ "fundingSnapshot.operationalSupportReleasedAt": -1, updatedAt: -1 })
+                .skip(skip)
+                .limit(safePageSize)
+                .populate("category", "name"),
+            IssueModel.countDocuments(query),
+        ]);
+
+        const items = await this._hydrateAdminReleaseIssues(docs);
+
+        return {
+            items,
+            pagination: {
+                page: safePage,
+                pageSize: safePageSize,
+                totalItems,
+                totalPages: totalItems === 0 ? 0 : Math.ceil(totalItems / safePageSize),
+            },
+        };
+    }
+
+    async countReadyToReleaseIssues(): Promise<number> {
+        return IssueModel.countDocuments(this._buildReadyToReleaseBaseQuery());
+    }
+
+    async countAwaitingCompletionIssues(): Promise<number> {
+        return IssueModel.countDocuments(this._buildAwaitingCompletionBaseQuery());
     }
 }

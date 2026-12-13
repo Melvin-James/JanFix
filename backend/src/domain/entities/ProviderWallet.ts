@@ -26,3 +26,37 @@ export interface ProviderWalletTransaction {
     createdAt: Date;
     updatedAt: Date;
 }
+
+export interface AdminReleaseHistoryItem {
+    id: string;
+    type: WalletTransactionType;
+    direction: WalletTransactionDirection;
+    status: WalletTransactionStatus;
+    amountPaise: number;
+    description: string;
+    createdAt: Date;
+    proposalId: string;
+    provider: {
+        id: string;
+        displayName: string;
+        providerType?: string | undefined;
+    };
+    issue: {
+        id: string;
+        title: string;
+        status: string;
+        categoryName?: string | undefined;
+        locationSummary?: string | undefined;
+    };
+    releasedBy: {
+        id: string;
+        fullName: string;
+    };
+}
+
+export interface AdminReleaseTotals {
+    totalReleasedPaise: number;
+    totalTransactionsCount: number;
+    operationalSupportReleasedPaise: number;
+    completionReleasePaise: number;
+}

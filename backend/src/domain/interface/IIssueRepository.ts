@@ -32,6 +32,11 @@ export interface AdminFundReleaseIssueItem {
     providerUser: User | null;
 }
 
+export interface AdminAwaitingCompletionFilters {
+    search?: string | undefined;
+    completionStatus?: "ALL" | "PENDING" | "REJECTED" | "NOT_SUBMITTED" | undefined;
+}
+
 export interface ReviewEligibleIssueItem {
     issue: Issue;
     reporter: {
@@ -90,6 +95,13 @@ export interface IIssueRepository {
         pageSize: number,
         filters?: { search?: string | undefined }
     ): Promise<PaginatedResult<AdminFundReleaseIssueItem>>;
+    findAdminAwaitingCompletionIssues(
+        page: number,
+        pageSize: number,
+        filters?: AdminAwaitingCompletionFilters
+    ): Promise<PaginatedResult<AdminFundReleaseIssueItem>>;
+    countReadyToReleaseIssues(): Promise<number>;
+    countAwaitingCompletionIssues(): Promise<number>;
     update(id: string, data: Partial<Issue>): Promise<Issue | null>;
     updateStatusIfEligible(
         id: string,
