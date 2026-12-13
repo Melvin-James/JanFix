@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 
 import LoginPage from "../features/auth/pages/LoginPage";
 
@@ -52,7 +52,7 @@ import CategoryManagementPage from "../features/admin/pages/CategoryManagementPa
 import AdminIssuesPage from "../features/admin/pages/AdminIssuesPage";
 import { AdminNocManagementPage } from "../features/admin/pages/AdminNocManagementPage";
 import { AdminFundsPage } from "../features/admin/pages/AdminFundsPage";
-import { AdminFundReleasesPage } from "../features/admin/pages/AdminFundReleasesPage";
+import { AdminProviderReleasesPage } from "../features/admin/pages/AdminProviderReleasesPage";
 import AdminIssueDetailsPage from "../features/admin/pages/AdminIssueDetailsPage";
 import AdminProposalsPage from "../features/admin/pages/AdminProposalsPage";
 import AdminIssueProposalsPage from "../features/admin/pages/AdminIssueProposalsPage";
@@ -82,6 +82,11 @@ import { ProviderGoalReachedPage } from "../features/provider/pages/ProviderGoal
 import ProviderActivationPage from "../features/provider/pages/ProviderActivationPage";
 import ProviderIssueDetailsPage from "../features/provider/pages/ProviderIssueDetailsPage";
 import ProviderProposalSubmissionPage from "../features/provider/pages/ProviderProposalSubmissionPage";
+
+function LegacyFundReleasesRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={`/admin/provider-releases${search}`} replace />;
+}
 
 function AppRouter() {
   return (
@@ -494,14 +499,19 @@ function AppRouter() {
         />
 
         <Route
-          path="/admin/fund-releases"
+          path="/admin/provider-releases"
           element={
             <RoleProtectedRoute allowedRoles={["ADMIN"]}>
               <AdminLayout>
-                <AdminFundReleasesPage />
+                <AdminProviderReleasesPage />
               </AdminLayout>
             </RoleProtectedRoute>
           }
+        />
+
+        <Route
+          path="/admin/fund-releases"
+          element={<LegacyFundReleasesRedirect />}
         />
 
         <Route

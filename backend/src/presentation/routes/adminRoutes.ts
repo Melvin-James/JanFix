@@ -463,6 +463,37 @@ router.get(
 );
 
 router.get(
+  ApiEndpoints.ADMIN.PROVIDER_RELEASES_SUMMARY,
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  executionController.getProviderReleasesSummary.bind(executionController),
+);
+
+router.get(
+  ApiEndpoints.ADMIN.PROVIDER_RELEASES_READY,
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  searchRateLimit,
+  executionController.getAdminFundReleases.bind(executionController),
+);
+
+router.get(
+  ApiEndpoints.ADMIN.PROVIDER_RELEASES_AWAITING,
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  searchRateLimit,
+  executionController.getProviderReleasesAwaitingCompletion.bind(executionController),
+);
+
+router.get(
+  ApiEndpoints.ADMIN.PROVIDER_RELEASES_HISTORY,
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  searchRateLimit,
+  executionController.getProviderReleasesHistory.bind(executionController),
+);
+
+router.get(
   "/noc-management",
   authenticate,
   authorizeRoles(Role.ADMIN),
@@ -484,14 +515,14 @@ router.post(
 );
 
 router.post(
-  "/issues/:issueId/operational-support/release",
+  ApiEndpoints.ADMIN.RELEASE_OPERATIONAL_SUPPORT,
   authenticate,
   authorizeRoles(Role.ADMIN),
   executionController.releaseOperationalSupport.bind(executionController),
 );
 
 router.post(
-  "/issues/:issueId/completion/review",
+  ApiEndpoints.ADMIN.REVIEW_COMPLETION,
   authenticate,
   authorizeRoles(Role.ADMIN),
   executionController.reviewCompletion.bind(executionController),

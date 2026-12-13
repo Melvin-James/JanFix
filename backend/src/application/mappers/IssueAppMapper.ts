@@ -73,6 +73,19 @@ export class IssueAppMapper {
                             ? issue.executionDetails.plannedAt.toISOString()
                             : String(issue.executionDetails.plannedAt)
                         : undefined,
+                    completionProofs: issue.executionDetails.completionProofs,
+                    completionSubmittedAt: issue.executionDetails.completionSubmittedAt
+                        ? issue.executionDetails.completionSubmittedAt instanceof Date
+                            ? issue.executionDetails.completionSubmittedAt.toISOString()
+                            : String(issue.executionDetails.completionSubmittedAt)
+                        : undefined,
+                    completionStatus: issue.executionDetails.completionStatus,
+                    completionReviewedAt: issue.executionDetails.completionReviewedAt
+                        ? issue.executionDetails.completionReviewedAt instanceof Date
+                            ? issue.executionDetails.completionReviewedAt.toISOString()
+                            : String(issue.executionDetails.completionReviewedAt)
+                        : undefined,
+                    completionRejectionReason: issue.executionDetails.completionRejectionReason,
                 }
                 : undefined,
             goalReachedAt: issue.goalReachedAt

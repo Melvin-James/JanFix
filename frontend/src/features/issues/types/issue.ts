@@ -55,6 +55,11 @@ export interface IssueExecutionDetails {
   expectedStartDate?: string;
   expectedStartDateSubmittedAt?: string;
   plannedAt?: string;
+  completionProofs?: UploadedFile[];
+  completionSubmittedAt?: string;
+  completionStatus?: "PENDING" | "APPROVED" | "REJECTED";
+  completionReviewedAt?: string;
+  completionRejectionReason?: string;
 }
 
 export interface PublicSelectedProposal {
