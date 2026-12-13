@@ -142,7 +142,7 @@ export const AdminFundsPage: React.FC = () => {
                 Gross Contributions Received
               </p>
               <p className="text-xl font-bold text-emerald-700 mt-1 font-mono">
-                {formatINR(summary.totalContributionCreditsPaise)}
+                {formatINR(summary.totalAmountContributedPaise)}
               </p>
               <p className="text-[11px] text-slate-500 mt-1">
                 {summary.totalSuccessfulContributions} contributions across {summary.fundedIssueCount} projects

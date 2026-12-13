@@ -46,6 +46,7 @@ import { GetAdminAwaitingCompletionUseCase } from "../application/use-cases/admi
 import { GetAdminReleaseHistoryUseCase } from "../application/use-cases/admin/GetAdminReleaseHistoryUseCase.ts";
 import { authorizeRoles } from "../presentation/middlewares/roleMiddleware.ts";
 import { getTodayUtcMidnight } from "../shared/utils/dateOnly.ts";
+import { resolveSafeTestMongoUri } from "./helpers/janFixFundsTestHelper.ts";
 
 class MockStorageService implements IStorageService {
     async upload() {
@@ -66,8 +67,7 @@ class MockStorageService implements IStorageService {
 async function runTests() {
     console.log("=== JanFix Provider Releases Lifecycle & Wallet Tests ===");
 
-    const mongoUri = process.env.MONGO_URI;
-    assert(mongoUri, "MONGO_URI must be provided in .env");
+    const mongoUri = resolveSafeTestMongoUri();
 
     await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });
     await Promise.all([
