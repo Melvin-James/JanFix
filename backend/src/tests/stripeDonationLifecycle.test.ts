@@ -19,6 +19,8 @@ import { IssueModel } from "../infrastructure/models/IssueModel.ts";
 import { UserModel } from "../infrastructure/models/UserModel.ts";
 import { CategoryModel } from "../infrastructure/models/CategoryModel.ts";
 import { DonationModel } from "../infrastructure/models/DonationModel.ts";
+import { JanFixFundsTransactionModel } from "../infrastructure/models/JanFixFundsTransactionModel.ts";
+import { cleanupTestJanFixFundsLedger, resolveSafeTestMongoUri } from "./helpers/janFixFundsTestHelper.ts";
 
 import { IssueRepository } from "../infrastructure/repositories/IssueRepository.ts";
 import { UserRepository } from "../infrastructure/repositories/UserRepository.ts";
@@ -71,6 +73,19 @@ class TestStripeService extends StripeService {
     } as unknown as Stripe.PaymentIntent;
   }
 
+  override async cancelPaymentIntent(paymentIntentId: string): Promise<Stripe.PaymentIntent> {
+    const existing = this._paymentIntentsMap.get(paymentIntentId);
+    if (existing) {
+      existing.status = "canceled";
+      return existing;
+    }
+    return {
+      id: paymentIntentId,
+      object: "payment_intent",
+      status: "canceled",
+    } as unknown as Stripe.PaymentIntent;
+  }
+
   setPaymentIntentStatus(paymentIntentId: string, status: Stripe.PaymentIntent.Status) {
     const existing = this._paymentIntentsMap.get(paymentIntentId);
     if (existing) {
@@ -102,8 +117,7 @@ class TestStripeService extends StripeService {
 async function runStripeDonationTests() {
   console.log("=== JanFix Stripe Donation Lifecycle, Retries & Atomic Webhook Test ===");
 
-  const mongoUri = process.env.MONGO_URI;
-  assert(mongoUri, "MONGO_URI must be provided in .env");
+  const mongoUri = resolveSafeTestMongoUri();
 
   await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });
   console.log("Connected to MongoDB.");
@@ -112,6 +126,7 @@ async function runStripeDonationTests() {
   await UserModel.init();
   await IssueModel.init();
   await DonationModel.init();
+  await JanFixFundsTransactionModel.init();
 
   const issueRepository = new IssueRepository();
   const userRepository = new UserRepository();
@@ -523,6 +538,10 @@ async function runStripeDonationTests() {
     console.log("=======================================================\n");
   } finally {
     console.log("Cleaning up test records from database...");
+    await cleanupTestJanFixFundsLedger({
+      issueIds: createdIssueIds,
+      donationIds: createdDonationIds,
+    });
     if (createdDonationIds.length > 0) {
       await DonationModel.deleteMany({ _id: { $in: createdDonationIds } });
     }

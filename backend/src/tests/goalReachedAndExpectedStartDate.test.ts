@@ -36,6 +36,7 @@ import { DonationRepository } from "../infrastructure/repositories/DonationRepos
 import { NotificationRepository } from "../infrastructure/repositories/NotificationRepository.ts";
 import { UserRepository } from "../infrastructure/repositories/UserRepository.ts";
 import { JanFixFundsRepository } from "../infrastructure/repositories/JanFixFundsRepository.ts";
+import { cleanupTestJanFixFundsLedger, resolveSafeTestMongoUri } from "./helpers/janFixFundsTestHelper.ts";
 import { StripeService, type CreatePaymentIntentParams } from "../infrastructure/services/StripeService.ts";
 import { NotificationOutboxService } from "../application/services/NotificationOutboxService.ts";
 import type { IStorageService } from "../application/services/IStorageService.ts";
@@ -87,8 +88,7 @@ class MockStripeService extends StripeService {
 async function runTests() {
     console.log("=== JanFix Goal Reached, Expected Start Date & Admin Fund Releases Tests ===");
 
-    const mongoUri = process.env.MONGO_URI;
-    assert(mongoUri, "MONGO_URI must be provided in .env");
+    const mongoUri = resolveSafeTestMongoUri();
 
     await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });
     await Promise.all([
@@ -99,6 +99,7 @@ async function runTests() {
         DonationModel.init(),
         NotificationModel.init(),
         NotificationOutboxModel.init(),
+        JanFixFundsTransactionModel.init(),
     ]);
 
     const issueRepo = new IssueRepository();
@@ -845,10 +846,13 @@ async function runTests() {
 
         console.log("\nALL GOAL REACHED & EXPECTED START DATE TESTS PASSED!");
     } finally {
+        await cleanupTestJanFixFundsLedger({
+            issueIds: createdIssueIds,
+            donationIds: createdDonationIds,
+        });
         await Promise.all([
             NotificationOutboxModel.deleteMany({ issueId: { $in: createdIssueIds } }),
             NotificationModel.deleteMany({ issueId: { $in: createdIssueIds } }),
-            JanFixFundsTransactionModel.deleteMany({ issueId: { $in: createdIssueIds } }),
             DonationModel.deleteMany({ _id: { $in: createdDonationIds } }),
             ProposalModel.deleteMany({ _id: { $in: createdProposalIds } }),
             IssueModel.deleteMany({ _id: { $in: createdIssueIds } }),
