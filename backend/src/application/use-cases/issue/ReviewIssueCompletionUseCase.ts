@@ -8,8 +8,15 @@ import type { IIssueRepository } from "../../../domain/interface/IIssueRepositor
 import type { IProposalRepository } from "../../../domain/interface/IProposalRepository.ts";
 import type { IProviderWalletRepository } from "../../../domain/interface/IProviderWalletRepository.ts";
 import type { INotificationRepository } from "../../../domain/interface/INotificationRepository.ts";
+import type { IUserRepository } from "../../../domain/interface/IUserRepository.ts";
+import { UserRepository } from "../../../infrastructure/repositories/UserRepository.ts";
 import { IssueModel } from "../../../infrastructure/models/IssueModel.ts";
 import { IssueMapper } from "../../../infrastructure/mappers/IssueMapper.ts";
+import {
+    NotificationOutboxService,
+    type OutboxNotificationPayload,
+} from "../../services/NotificationOutboxService.ts";
+import { ResolveIssueNotificationRecipientsService } from "../../services/ResolveIssueNotificationRecipientsService.ts";
 
 export interface ReviewIssueCompletionInput {
     issueId: string;
@@ -23,7 +30,8 @@ export class ReviewIssueCompletionUseCase {
         private readonly _issueRepository: IIssueRepository,
         private readonly _proposalRepository: IProposalRepository,
         private readonly _walletRepository: IProviderWalletRepository,
-        private readonly _notificationRepository?: INotificationRepository
+        private readonly _notificationRepository?: INotificationRepository,
+        private readonly _userRepository: IUserRepository = new UserRepository()
     ) {}
 
     async execute(input: ReviewIssueCompletionInput) {
@@ -63,50 +71,134 @@ export class ReviewIssueCompletionUseCase {
             );
         }
 
+        const selectedProposal = issue.selectedProposalId
+            ? await this._proposalRepository.findById(issue.selectedProposalId)
+            : null;
+        if (!selectedProposal) {
+            throw new ApiError(HttpStatusCode.NOT_FOUND, "Selected proposal not found.");
+        }
+
         const now = new Date();
+        const hasPendingHistoryEntry = Boolean(
+            issue.executionDetails.completionReviewHistory?.some((e) => e.status === "PENDING")
+        );
+        const outboxService = this._notificationRepository
+            ? new NotificationOutboxService(this._notificationRepository)
+            : null;
 
         if (decision === "REJECT") {
-            const rejectedDoc = await IssueModel.findOneAndUpdate(
-                {
-                    _id: new Types.ObjectId(issueId),
-                    status: IssueStatus.PLANNED,
-                    "executionDetails.completionStatus": "PENDING",
-                },
-                {
-                    $set: {
-                        "executionDetails.completionStatus": "REJECTED",
-                        "executionDetails.completionReviewedBy": new Types.ObjectId(adminUserId),
-                        "executionDetails.completionReviewedAt": now,
-                        "executionDetails.completionRejectionReason": rejectionReason!.trim(),
-                    },
-                },
-                { returnDocument: "after" }
-            ).populate("category");
+            const trimmedReason = rejectionReason!.trim();
+            const reviewEventKey = `${now.getTime()}`;
 
-            if (!rejectedDoc) {
-                throw new ApiError(
-                    HttpStatusCode.CONFLICT,
-                    "Completion review state changed concurrently."
-                );
+            const outboxPayloads: OutboxNotificationPayload[] = this._notificationRepository
+                ? [
+                    {
+                        dedupeKey: `COMPLETION_PROOF_REJECTED:${issue.id}:${reviewEventKey}:${selectedProposal.providerId}`,
+                        recipientId: selectedProposal.providerId,
+                        type: NotificationType.COMPLETION_PROOF_REJECTED,
+                        title: "Completion Proof Rejected",
+                        message: `Your completion proof for "${issue.title}" was rejected: ${trimmedReason}. Please upload updated proof photos.`,
+                        issueId: issue.id,
+                        proposalId: selectedProposal.id,
+                        metadata: {
+                            reviewedAt: now.toISOString(),
+                            rejectionReason: trimmedReason,
+                        },
+                    },
+                ]
+                : [];
+
+            const session = await mongoose.startSession();
+            let rejectedDoc;
+            let enqueuedDedupeKeys: string[] = [];
+
+            try {
+                session.startTransaction();
+
+                const setPayload: Record<string, unknown> = {
+                    "executionDetails.completionStatus": "REJECTED",
+                    "executionDetails.completionReviewedBy": new Types.ObjectId(adminUserId),
+                    "executionDetails.completionReviewedAt": now,
+                    "executionDetails.completionRejectionReason": trimmedReason,
+                };
+
+                const pushPayload: Record<string, unknown> = {
+                    "executionDetails.scheduleHistory": {
+                        eventType: "COMPLETION_REJECTED",
+                        scheduleVersion: issue.executionDetails.activeSchedule?.version,
+                        occurredAt: now,
+                        actorId: new Types.ObjectId(adminUserId),
+                        actorRole: "ADMIN",
+                        publicNote: "Completion submission rejected by admin; awaiting resubmission.",
+                    },
+                };
+
+                if (hasPendingHistoryEntry) {
+                    setPayload["executionDetails.completionReviewHistory.$[pending].status"] =
+                        "REJECTED";
+                    setPayload["executionDetails.completionReviewHistory.$[pending].reviewedBy"] =
+                        new Types.ObjectId(adminUserId);
+                    setPayload["executionDetails.completionReviewHistory.$[pending].reviewedAt"] =
+                        now;
+                    setPayload[
+                        "executionDetails.completionReviewHistory.$[pending].rejectionReason"
+                    ] = trimmedReason;
+                } else {
+                    pushPayload["executionDetails.completionReviewHistory"] = {
+                        status: "REJECTED",
+                        description: issue.executionDetails.completionDescription,
+                        proofCount: issue.executionDetails.completionProofs.length,
+                        submittedAt: issue.executionDetails.completionSubmittedAt ?? now,
+                        submittedBy: new Types.ObjectId(selectedProposal.providerId),
+                        reviewedBy: new Types.ObjectId(adminUserId),
+                        reviewedAt: now,
+                        rejectionReason: trimmedReason,
+                    };
+                }
+
+                rejectedDoc = await IssueModel.findOneAndUpdate(
+                    {
+                        _id: new Types.ObjectId(issueId),
+                        status: IssueStatus.PLANNED,
+                        "executionDetails.completionStatus": "PENDING",
+                    },
+                    {
+                        $set: setPayload,
+                        $push: pushPayload,
+                    },
+                    {
+                        returnDocument: "after",
+                        session,
+                        ...(hasPendingHistoryEntry
+                            ? { arrayFilters: [{ "pending.status": "PENDING" }] }
+                            : {}),
+                    }
+                ).populate("category");
+
+                if (!rejectedDoc) {
+                    throw new ApiError(
+                        HttpStatusCode.CONFLICT,
+                        "Completion review state changed concurrently."
+                    );
+                }
+
+                if (outboxService && outboxPayloads.length > 0) {
+                    enqueuedDedupeKeys = await outboxService.enqueueInTransaction(
+                        outboxPayloads,
+                        session
+                    );
+                }
+
+                await session.commitTransaction();
+            } catch (err) {
+                await session.abortTransaction();
+                throw err;
+            } finally {
+                session.endSession();
             }
 
-            if (this._notificationRepository && issue.selectedProposalId) {
-                try {
-                    const proposal = await this._proposalRepository.findById(issue.selectedProposalId);
-                    if (proposal) {
-                        await this._notificationRepository.create({
-                            recipientId: proposal.providerId,
-                            type: NotificationType.COMPLETION_PROOF_REJECTED,
-                            title: "Completion Proof Rejected",
-                            message: `Your completion proof for "${issue.title}" was rejected: ${rejectionReason!.trim()}. Please upload updated proof photos.`,
-                            issueId: issue.id,
-                            proposalId: proposal.id,
-                            isRead: false,
-                        });
-                    }
-                } catch {
-                    // Fail-safe notification
-                }
+            if (outboxService && enqueuedDedupeKeys.length > 0) {
+                await outboxService.deliverByDedupeKeys(enqueuedDedupeKeys);
             }
 
             return IssueMapper.toEntity(rejectedDoc);
@@ -131,17 +223,59 @@ export class ReviewIssueCompletionUseCase {
             }
         }
 
-        const selectedProposal = issue.selectedProposalId
-            ? await this._proposalRepository.findById(issue.selectedProposalId)
-            : null;
-        if (!selectedProposal) {
-            throw new ApiError(HttpStatusCode.NOT_FOUND, "Selected proposal not found.");
-        }
-
         const finalReleasePaise = issue.fundingSnapshot?.finalReleasePaise ?? 0;
+
+        const outboxPayloads: OutboxNotificationPayload[] = [];
+        if (this._notificationRepository) {
+            const recipientResolver = new ResolveIssueNotificationRecipientsService(
+                this._userRepository
+            );
+            const participantIds = await recipientResolver.getRelevantIssueUserIds({
+                issueId: issue.id,
+                createdBy: issue.createdBy,
+                visibility: issue.visibility,
+                isCommunityIssue: issue.isCommunityIssue,
+                excludeUserIds: [selectedProposal.providerId, adminUserId],
+            });
+
+            outboxPayloads.push({
+                dedupeKey: `ISSUE_RESOLVED:${issue.id}:${selectedProposal.providerId}`,
+                recipientId: selectedProposal.providerId,
+                type: NotificationType.ISSUE_RESOLVED,
+                title: "Civic Issue Resolved!",
+                message: isCommunityFunded
+                    ? `Completion for "${issue.title}" was approved! Your final release of ₹${(finalReleasePaise / 100).toLocaleString("en-IN")} has been credited to your JanFix wallet.`
+                    : `Completion for "${issue.title}" was approved and the issue is now marked RESOLVED.`,
+                issueId: issue.id,
+                proposalId: selectedProposal.id!,
+                metadata: {
+                    resolvedAt: now.toISOString(),
+                    ...(isCommunityFunded ? { finalReleasePaise } : {}),
+                },
+            });
+
+            for (const participantId of participantIds) {
+                outboxPayloads.push({
+                    dedupeKey: `ISSUE_RESOLVED:${issue.id}:${participantId}`,
+                    recipientId: participantId,
+                    type: NotificationType.ISSUE_RESOLVED,
+                    title:
+                        participantId === issue.createdBy
+                            ? "Your Reported Issue Is Resolved!"
+                            : "Civic Issue Resolved!",
+                    message: `"${issue.title}" has been verified as completed and marked RESOLVED.`,
+                    issueId: issue.id,
+                    proposalId: selectedProposal.id!,
+                    metadata: {
+                        resolvedAt: now.toISOString(),
+                    },
+                });
+            }
+        }
 
         const session = await mongoose.startSession();
         let updatedEntity;
+        let enqueuedDedupeKeys: string[] = [];
 
         try {
             session.startTransaction();
@@ -153,6 +287,34 @@ export class ReviewIssueCompletionUseCase {
                 "executionDetails.completionReviewedBy": new Types.ObjectId(adminUserId),
                 "executionDetails.completionReviewedAt": now,
             };
+
+            const pushFields: Record<string, unknown> = {
+                "executionDetails.scheduleHistory": {
+                    eventType: "COMPLETION_APPROVED",
+                    scheduleVersion: issue.executionDetails.activeSchedule?.version,
+                    occurredAt: now,
+                    actorId: new Types.ObjectId(adminUserId),
+                    actorRole: "ADMIN",
+                    publicNote: "Completion verified by admin; issue marked RESOLVED.",
+                },
+            };
+
+            if (hasPendingHistoryEntry) {
+                setFields["executionDetails.completionReviewHistory.$[pending].status"] = "APPROVED";
+                setFields["executionDetails.completionReviewHistory.$[pending].reviewedBy"] =
+                    new Types.ObjectId(adminUserId);
+                setFields["executionDetails.completionReviewHistory.$[pending].reviewedAt"] = now;
+            } else {
+                pushFields["executionDetails.completionReviewHistory"] = {
+                    status: "APPROVED",
+                    description: issue.executionDetails.completionDescription,
+                    proofCount: issue.executionDetails.completionProofs.length,
+                    submittedAt: issue.executionDetails.completionSubmittedAt ?? now,
+                    submittedBy: new Types.ObjectId(selectedProposal.providerId),
+                    reviewedBy: new Types.ObjectId(adminUserId),
+                    reviewedAt: now,
+                };
+            }
 
             const filter: Record<string, unknown> = {
                 _id: new Types.ObjectId(issueId),
@@ -171,8 +333,15 @@ export class ReviewIssueCompletionUseCase {
                 {
                     $set: setFields,
                     $unset: { "executionDetails.completionRejectionReason": 1 },
+                    $push: pushFields,
                 },
-                { returnDocument: "after", session }
+                {
+                    returnDocument: "after",
+                    session,
+                    ...(hasPendingHistoryEntry
+                        ? { arrayFilters: [{ "pending.status": "PENDING" }] }
+                        : {}),
+                }
             ).populate("category");
 
             if (!approvedDoc) {
@@ -197,6 +366,13 @@ export class ReviewIssueCompletionUseCase {
                 );
             }
 
+            if (outboxService && outboxPayloads.length > 0) {
+                enqueuedDedupeKeys = await outboxService.enqueueInTransaction(
+                    outboxPayloads,
+                    session
+                );
+            }
+
             await session.commitTransaction();
             updatedEntity = IssueMapper.toEntity(approvedDoc);
         } catch (err: unknown) {
@@ -217,38 +393,8 @@ export class ReviewIssueCompletionUseCase {
             session.endSession();
         }
 
-        if (this._notificationRepository) {
-            try {
-                const notifications = [
-                    {
-                        recipientId: selectedProposal.providerId,
-                        type: NotificationType.ISSUE_RESOLVED,
-                        title: "Civic Issue Resolved!",
-                        message: isCommunityFunded
-                            ? `Completion for "${issue.title}" was approved! Your final release of ₹${(finalReleasePaise / 100).toLocaleString("en-IN")} has been credited to your JanFix wallet.`
-                            : `Completion for "${issue.title}" was approved and the issue is now marked RESOLVED.`,
-                        issueId: issue.id,
-                        proposalId: selectedProposal.id!,
-                        isRead: false,
-                    },
-                ];
-
-                if (issue.createdBy) {
-                    notifications.push({
-                        recipientId: issue.createdBy,
-                        type: NotificationType.ISSUE_RESOLVED,
-                        title: "Your Reported Issue Is Resolved!",
-                        message: `"${issue.title}" has been verified as completed and marked RESOLVED.`,
-                        issueId: issue.id,
-                        proposalId: selectedProposal.id!,
-                        isRead: false,
-                    });
-                }
-
-                await this._notificationRepository.createMany(notifications);
-            } catch {
-                // Fail-safe notification
-            }
+        if (outboxService && enqueuedDedupeKeys.length > 0) {
+            await outboxService.deliverByDedupeKeys(enqueuedDedupeKeys);
         }
 
         return updatedEntity;

@@ -1,8 +1,93 @@
-import type { Issue } from "../../domain/entities/Issue.ts";
-import type { IssueResponseDTO } from "../dto/issue/IssueResponseDTO.ts";
+import type {
+    Issue,
+    IssuePostponementRequest,
+    WorkScheduleSnapshot,
+} from "../../domain/entities/Issue.ts";
+import { IssueStatus } from "../../domain/enums/IssueStatus.ts";
+import { ProposalFundingType } from "../../domain/enums/ProposalFundingType.ts";
+import {
+    getEffectiveExecutionStatus,
+    hasValidActiveSchedule,
+} from "../../shared/utils/workSchedule.ts";
+import type {
+    CompletionReviewHistoryItemDTO,
+    IssuePostponementRequestDTO,
+    IssueResponseDTO,
+    WorkScheduleSnapshotDTO,
+} from "../dto/issue/IssueResponseDTO.ts";
 
 export interface IssueAppMapperOptions {
     includeRejectionReason?: boolean;
+    includePrivateExecutionData?: boolean;
+}
+
+function toIsoString(val: Date | string | undefined): string | undefined {
+    if (!val) return undefined;
+    return val instanceof Date ? val.toISOString() : String(val);
+}
+
+function mapScheduleDTO(
+    snap?: WorkScheduleSnapshot
+): WorkScheduleSnapshotDTO | undefined {
+    if (!snap) return undefined;
+    return {
+        version: snap.version ?? 1,
+        scheduledStartAt: toIsoString(snap.scheduledStartAt) ?? "",
+        scheduledCompletionAt:
+            toIsoString(snap.scheduledCompletionAt) ??
+            toIsoString(snap.scheduledStartAt) ??
+            "",
+        scheduledDate: snap.scheduledDate || snap.dateKey,
+        dateKey: snap.dateKey,
+        timeOfDay: snap.timeOfDay,
+        completionTimeOfDay: snap.completionTimeOfDay || snap.timeOfDay,
+        timezone: snap.timezone,
+        executionRoadmap: snap.executionRoadmap ?? [],
+        source: snap.source,
+        setAt: toIsoString(snap.setAt) ?? "",
+        proposalId: snap.proposalId,
+        postponementRequestId: snap.postponementRequestId,
+    };
+}
+
+function mapCompletionReviewHistoryDTO(
+    entries?: Issue["executionDetails"] extends infer T
+        ? T extends { completionReviewHistory?: infer H }
+            ? H
+            : never
+        : never
+): CompletionReviewHistoryItemDTO[] | undefined {
+    if (!entries?.length) return undefined;
+    return entries.map((entry) => ({
+        id: entry.id,
+        status: entry.status,
+        description: entry.description,
+        proofCount: entry.proofCount,
+        submittedAt: toIsoString(entry.submittedAt) ?? "",
+        submittedBy: entry.submittedBy,
+        reviewedBy: entry.reviewedBy,
+        reviewedAt: toIsoString(entry.reviewedAt),
+        rejectionReason: entry.rejectionReason,
+    }));
+}
+
+function mapPostponementDTO(
+    req?: IssuePostponementRequest
+): IssuePostponementRequestDTO | undefined {
+    if (!req) return undefined;
+    return {
+        requestId: req.requestId,
+        requestedBy: req.requestedBy,
+        requestedAt: toIsoString(req.requestedAt) ?? "",
+        referencedScheduleStartAt: toIsoString(req.referencedScheduleStartAt) ?? "",
+        reason: req.reason,
+        proofDocument: req.proofDocument,
+        previousExecutionStatus: req.previousExecutionStatus,
+        status: req.status,
+        reviewedBy: req.reviewedBy,
+        reviewedAt: toIsoString(req.reviewedAt),
+        adminDecisionMessage: req.adminDecisionMessage,
+    };
 }
 
 export class IssueAppMapper {
@@ -58,33 +143,54 @@ export class IssueAppMapper {
                 : undefined,
             executionDetails: issue.executionDetails
                 ? {
-                    expectedStartDate: issue.executionDetails.expectedStartDate
-                        ? issue.executionDetails.expectedStartDate instanceof Date
-                            ? issue.executionDetails.expectedStartDate.toISOString()
-                            : String(issue.executionDetails.expectedStartDate)
-                        : undefined,
-                    expectedStartDateSubmittedAt: issue.executionDetails.expectedStartDateSubmittedAt
-                        ? issue.executionDetails.expectedStartDateSubmittedAt instanceof Date
-                            ? issue.executionDetails.expectedStartDateSubmittedAt.toISOString()
-                            : String(issue.executionDetails.expectedStartDateSubmittedAt)
-                        : undefined,
-                    plannedAt: issue.executionDetails.plannedAt
-                        ? issue.executionDetails.plannedAt instanceof Date
-                            ? issue.executionDetails.plannedAt.toISOString()
-                            : String(issue.executionDetails.plannedAt)
-                        : undefined,
+                    expectedStartDate: toIsoString(issue.executionDetails.expectedStartDate),
+                    expectedStartDateSubmittedAt: toIsoString(
+                        issue.executionDetails.expectedStartDateSubmittedAt
+                    ),
+                    plannedAt: toIsoString(issue.executionDetails.plannedAt),
+                    executionStatus:
+                        issue.status === IssueStatus.RESOLVED
+                            ? undefined
+                            : getEffectiveExecutionStatus(issue),
+                    originalSchedule: mapScheduleDTO(issue.executionDetails.originalSchedule),
+                    activeSchedule: mapScheduleDTO(issue.executionDetails.activeSchedule),
+                    scheduleHistory: issue.executionDetails.scheduleHistory?.map((entry) => ({
+                        id: entry.id,
+                        eventType: entry.eventType,
+                        scheduleVersion: entry.scheduleVersion,
+                        previousScheduledStartAt: toIsoString(entry.previousScheduledStartAt),
+                        newScheduledStartAt: toIsoString(entry.newScheduledStartAt),
+                        newScheduledCompletionAt: toIsoString(entry.newScheduledCompletionAt),
+                        executionRoadmap: entry.executionRoadmap,
+                        occurredAt: toIsoString(entry.occurredAt) ?? "",
+                        actorRole: entry.actorRole,
+                        publicNote: entry.publicNote,
+                    })),
+                    ...(options?.includePrivateExecutionData
+                        ? {
+                            activePostponementRequest: mapPostponementDTO(
+                                issue.executionDetails.activePostponementRequest
+                            ),
+                            postponementHistory: issue.executionDetails.postponementHistory
+                                ?.map((entry) => mapPostponementDTO(entry))
+                                .filter((entry): entry is IssuePostponementRequestDTO => Boolean(entry)),
+                            completionReviewHistory: mapCompletionReviewHistoryDTO(
+                                issue.executionDetails.completionReviewHistory
+                            ),
+                        }
+                        : {}),
+                    actualStartedAt: toIsoString(issue.executionDetails.actualStartedAt),
+                    delayedDetectedAt: toIsoString(issue.executionDetails.delayedDetectedAt),
+                    hasMissingOrInvalidSchedule:
+                        issue.status === IssueStatus.PLANNED &&
+                        issue.fundingSnapshot?.fundingType === ProposalFundingType.COMMUNITY_FUNDING &&
+                        Boolean(issue.fundingSnapshot?.operationalSupportReleasedAt) &&
+                        !hasValidActiveSchedule(issue.executionDetails),
                     completionProofs: issue.executionDetails.completionProofs,
-                    completionSubmittedAt: issue.executionDetails.completionSubmittedAt
-                        ? issue.executionDetails.completionSubmittedAt instanceof Date
-                            ? issue.executionDetails.completionSubmittedAt.toISOString()
-                            : String(issue.executionDetails.completionSubmittedAt)
-                        : undefined,
+                    completionDescription: issue.executionDetails.completionDescription,
+                    completionSubmittedAt: toIsoString(issue.executionDetails.completionSubmittedAt),
                     completionStatus: issue.executionDetails.completionStatus,
-                    completionReviewedAt: issue.executionDetails.completionReviewedAt
-                        ? issue.executionDetails.completionReviewedAt instanceof Date
-                            ? issue.executionDetails.completionReviewedAt.toISOString()
-                            : String(issue.executionDetails.completionReviewedAt)
-                        : undefined,
+                    completionReviewedAt: toIsoString(issue.executionDetails.completionReviewedAt),
                     completionRejectionReason: issue.executionDetails.completionRejectionReason,
                 }
                 : undefined,

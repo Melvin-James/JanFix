@@ -108,7 +108,16 @@ export const NotificationBell: React.FC = () => {
       case "GOAL_REACHED":
         return <Target className="h-4 w-4 text-emerald-600 shrink-0" />;
       case "EXPECTED_START_DATE_SUBMITTED":
+      case "WORK_RESCHEDULED":
         return <CalendarCheck className="h-4 w-4 text-indigo-600 shrink-0" />;
+      case "WORK_POSTPONEMENT_REQUESTED":
+      case "WORK_DELAYED":
+        return <Clock className="h-4 w-4 text-amber-600 shrink-0" />;
+      case "WORK_POSTPONEMENT_APPROVED":
+      case "WORK_STARTED":
+        return <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />;
+      case "WORK_POSTPONEMENT_REJECTED":
+        return <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />;
       case "PROPOSAL_NOT_SELECTED":
         return <Info className="h-4 w-4 text-slate-500 shrink-0" />;
       default:
@@ -155,6 +164,37 @@ export const NotificationBell: React.FC = () => {
           ? `/provider/goal-reached?issueId=${item.issueId}`
           : "/provider/goal-reached",
         label: "View Goal Reached",
+      };
+    }
+
+    if (
+      (item.type === "WORK_POSTPONEMENT_REQUESTED" ||
+        item.type === "WORK_DELAYED" ||
+        item.type === "WORK_RESCHEDULED" ||
+        item.type === "WORK_STARTED") &&
+      (isAdmin || isAdminContext)
+    ) {
+      return {
+        to: item.issueId
+          ? `/admin/provider-releases?tab=awaiting&issueId=${item.issueId}`
+          : "/admin/provider-releases?tab=awaiting",
+        label: "View Awaiting Completion",
+      };
+    }
+
+    if (
+      (item.type === "WORK_POSTPONEMENT_APPROVED" ||
+        item.type === "WORK_POSTPONEMENT_REJECTED" ||
+        item.type === "WORK_DELAYED" ||
+        item.type === "COMPLETION_PROOF_REJECTED" ||
+        item.type === "ISSUE_RESOLVED") &&
+      isProviderContext
+    ) {
+      return {
+        to: item.issueId
+          ? `/provider/issues/${item.issueId}`
+          : "/provider/assigned-work",
+        label: "View Execution",
       };
     }
 

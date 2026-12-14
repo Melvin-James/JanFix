@@ -1,7 +1,8 @@
 import axiosInstance from "../../../api/axios";
 import { ApiEndpoints } from "../../../shared/constants/apiEndpoints";
 import type { PaginationMeta } from "../../../shared/types/Pagination";
-import type { Issue } from "../../issues/types/issue";
+import type { Issue, IssueExecutionDetails, PublicSelectedProposal } from "../../issues/types/issue";
+import type { UploadedFile } from "../../../types/uploadedFile";
 
 export interface ProviderWalletData {
   id: string;
@@ -23,24 +24,9 @@ export interface ProviderWalletTransactionItem {
   createdAt: string;
 }
 
-export interface AssignedWorkIssueItem {
-  id: string;
-  title: string;
-  status: string;
-  categoryName?: string;
-  location?: { address?: string; city?: string };
-  fundingSnapshot?: {
-    providerBudgetPaise: number;
-    operationalSupportPaise?: number;
-    finalReleasePaise?: number;
-    operationalSupportReleasedAt?: string;
-  };
-  executionDetails?: {
-    expectedStartDate?: string;
-    plannedAt?: string;
-    completionStatus?: "PENDING" | "APPROVED" | "REJECTED";
-  };
-  createdAt: string;
+export interface AssignedWorkIssueItem extends Issue {
+  executionDetails?: IssueExecutionDetails;
+  selectedProposal?: PublicSelectedProposal;
 }
 
 export const providerExecutionService = {
@@ -66,8 +52,19 @@ export const providerExecutionService = {
     };
   },
 
-  async getAssignedWork(page = 1, limit = 10) {
-    const res = await axiosInstance.get("/provider/assigned-work", { params: { page, limit } });
+  async getAssignedWork(
+    page = 1,
+    limit = 10,
+    filters?: { executionStatus?: string; search?: string }
+  ) {
+    const params: Record<string, string | number> = { page, limit };
+    if (filters?.executionStatus && filters.executionStatus !== "ALL") {
+      params.executionStatus = filters.executionStatus;
+    }
+    if (filters?.search?.trim()) {
+      params.search = filters.search.trim();
+    }
+    const res = await axiosInstance.get("/provider/assigned-work", { params });
     return res.data.data as {
       issues: AssignedWorkIssueItem[];
       total: number;
@@ -112,13 +109,55 @@ export const providerExecutionService = {
     return (res.data.issue ?? res.data.data) as Issue;
   },
 
+  async requestPostponement(
+    issueId: string,
+    payload: {
+      reason: string;
+      proofDocument: UploadedFile;
+      referencedScheduledStartAt?: string;
+    }
+  ) {
+    const res = await axiosInstance.post(
+      ApiEndpoints.PROVIDER.REQUEST_POSTPONEMENT(issueId),
+      payload
+    );
+    return res.data.data as Issue;
+  },
+
+  async rescheduleWork(
+    issueId: string,
+    payload: {
+      scheduledDate: string;
+      executionRoadmap: {
+        id?: string;
+        heading: string;
+        description: string;
+        startTime: string;
+        endTime: string;
+        order: number;
+      }[];
+    }
+  ) {
+    const res = await axiosInstance.post(
+      ApiEndpoints.PROVIDER.RESCHEDULE_WORK(issueId),
+      payload
+    );
+    return res.data.data as Issue;
+  },
+
+  async startWork(issueId: string) {
+    const res = await axiosInstance.post(ApiEndpoints.PROVIDER.START_WORK(issueId));
+    return res.data.data as Issue;
+  },
+
   async submitCompletionProof(
     issueId: string,
-    proofs: Array<{ url: string; key: string; mimeType: string; size: number }>
+    payload: {
+      proofs: UploadedFile[];
+      description?: string;
+    }
   ) {
-    const res = await axiosInstance.post(`/provider/issues/${issueId}/completion-proof`, {
-      proofs,
-    });
-    return res.data.data;
+    const res = await axiosInstance.post(`/provider/issues/${issueId}/completion-proof`, payload);
+    return res.data.data as Issue;
   },
 };

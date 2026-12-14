@@ -1,23 +1,70 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
-import { Briefcase, MapPin, Calendar, Loader2, ArrowRight } from "lucide-react";
+import { Briefcase, MapPin, Calendar, CheckCircle2, Clock, Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
 import ProviderLayout from "../components/workspace/ProviderLayout";
+import { StatusBadge } from "../../../components/UI/StatusBadge";
+import { SearchBar } from "../../../components/UI/SearchBar";
+import { FilterSelect } from "../../../components/UI/FilterSelect";
+import { ProviderExecutionModal } from "../components/workspace/ProviderExecutionModal";
+import { UpdateCompletionModal } from "../components/workspace/UpdateCompletionModal";
 import {
   providerExecutionService,
   type AssignedWorkIssueItem,
 } from "../services/providerExecutionService";
+import type { Issue } from "../../issues/types/issue";
+import {
+  formatScheduledDateTime,
+  isCompletionEligible,
+  resolveScheduledCompletionMs,
+} from "../../../utils/date";
 
 export const ProviderAssignedWorkPage: React.FC = () => {
   const [issues, setIssues] = useState<AssignedWorkIssueItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [executionStatusFilter, setExecutionStatusFilter] = useState("ALL");
+  const [executionTarget, setExecutionTarget] = useState<AssignedWorkIssueItem | null>(null);
+  const [completionTarget, setCompletionTarget] = useState<AssignedWorkIssueItem | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const syncNow = () => setNowMs(Date.now());
+    const completionBoundaries = issues
+      .map((item) => resolveScheduledCompletionMs(item))
+      .filter((ms): ms is number => ms !== null && ms > Date.now());
+    const nextBoundary =
+      completionBoundaries.length > 0 ? Math.min(...completionBoundaries) : null;
+    const delayMs =
+      nextBoundary !== null && nextBoundary - Date.now() <= 24 * 60 * 60 * 1000
+        ? Math.max(500, nextBoundary - Date.now() + 250)
+        : null;
+    const timer = delayMs !== null ? setTimeout(syncNow, delayMs) : null;
+    window.addEventListener("focus", syncNow);
+    return () => {
+      if (timer) clearTimeout(timer);
+      window.removeEventListener("focus", syncNow);
+    };
+  }, [issues]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchInput.trim());
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [searchInput]);
 
   const fetchAssigned = useCallback(async (targetPage: number) => {
     try {
       setLoading(true);
-      const data = await providerExecutionService.getAssignedWork(targetPage, 10);
+      const data = await providerExecutionService.getAssignedWork(targetPage, 10, {
+        executionStatus: executionStatusFilter,
+        search: debouncedSearch || undefined,
+      });
       setIssues(data.issues);
       setTotalPages(Math.max(1, data.totalPages));
     } catch {
@@ -25,11 +72,34 @@ export const ProviderAssignedWorkPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [executionStatusFilter, debouncedSearch]);
 
   useEffect(() => {
     fetchAssigned(page);
   }, [fetchAssigned, page]);
+
+  const handleIssueUpdated = (updated: Issue) => {
+    setIssues((prev) =>
+      prev.map((item) =>
+        item.id === updated.id
+          ? {
+              ...item,
+              status: updated.status,
+              executionDetails: updated.executionDetails ?? item.executionDetails,
+            }
+          : item
+      )
+    );
+    setExecutionTarget((prev) =>
+      prev && prev.id === updated.id
+        ? {
+            ...prev,
+            status: updated.status,
+            executionDetails: updated.executionDetails ?? prev.executionDetails,
+          }
+        : prev
+    );
+  };
 
   const formatINR = (paise = 0) =>
     new Intl.NumberFormat("en-IN", {
@@ -53,72 +123,169 @@ export const ProviderAssignedWorkPage: React.FC = () => {
         </div>
       </div>
 
+      <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
+        <div className="flex-1 max-w-md">
+          <SearchBar
+            value={searchInput}
+            onChange={setSearchInput}
+            placeholder="Search assigned work by title or location..."
+          />
+        </div>
+        <FilterSelect
+          value={executionStatusFilter}
+          onChange={(val) => {
+            setExecutionStatusFilter(val);
+            setPage(1);
+          }}
+          options={[
+            { value: "ALL", label: "All Execution States" },
+            { value: "UPCOMING", label: "Upcoming" },
+            { value: "POSTPONEMENT_REQUESTED", label: "Postponement Requested" },
+            { value: "POSTPONED", label: "Postponed" },
+            { value: "RESCHEDULED", label: "Rescheduled" },
+            { value: "DELAYED", label: "Delayed" },
+            { value: "ONGOING", label: "Ongoing" },
+          ]}
+        />
+      </div>
+
       {loading ? (
         <div className="flex items-center justify-center py-16">
           <Loader2 className="h-6 w-6 animate-spin text-emerald-600" />
         </div>
       ) : issues.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-          No active assigned work yet. Once operational support is released for a selected project, it will appear here.
+          {debouncedSearch || executionStatusFilter !== "ALL"
+            ? "No assigned work matches the selected filters."
+            : "No active assigned work yet. Once operational support is released for a selected project, it will appear here."}
         </div>
       ) : (
         <div className="grid gap-4">
-          {issues.map((issue) => (
-            <div
-              key={issue.id}
-              className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
-            >
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                    {issue.status}
-                  </span>
-                  {issue.categoryName && (
-                    <span className="text-xs text-slate-500">{issue.categoryName}</span>
-                  )}
-                </div>
-                <h2 className="text-base font-semibold text-slate-900">{issue.title}</h2>
-                {issue.location?.city && (
-                  <p className="text-xs text-slate-500 flex items-center gap-1">
-                    <MapPin className="h-3.5 w-3.5" />
-                    <span>{issue.location.address || issue.location.city}</span>
-                  </p>
-                )}
-                <div className="flex flex-wrap gap-4 pt-1 text-xs text-slate-600">
-                  <span>
-                    Budget:{" "}
-                    <strong className="text-slate-900">
-                      {formatINR(issue.fundingSnapshot?.providerBudgetPaise)}
-                    </strong>
-                  </span>
-                  <span>
-                    Operational Released:{" "}
-                    <strong className="text-emerald-700">
-                      {formatINR(issue.fundingSnapshot?.operationalSupportPaise)}
-                    </strong>
-                  </span>
-                  {issue.executionDetails?.expectedStartDate && (
-                    <span className="flex items-center gap-1">
-                      <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                      Start:{" "}
-                      <strong>
-                        {new Date(issue.executionDetails.expectedStartDate).toLocaleDateString("en-IN")}
-                      </strong>
-                    </span>
-                  )}
+          {issues.map((issue) => {
+            const completionMs = resolveScheduledCompletionMs(issue);
+            const eligibleForCompletion = isCompletionEligible(issue, nowMs);
+            return (
+              <div
+                key={issue.id}
+                className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs space-y-4"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <StatusBadge status={issue.status} className="text-[11px] py-0.5" />
+                      {issue.executionDetails?.executionStatus && (
+                        <StatusBadge
+                          status={issue.executionDetails.executionStatus}
+                          className="text-[11px] py-0.5"
+                        />
+                      )}
+                      {issue.categoryName && (
+                        <span className="text-xs text-slate-500">{issue.categoryName}</span>
+                      )}
+                    </div>
+                    <Link
+                      to={`/provider/issues/${issue.id}`}
+                      className="block text-base font-semibold text-slate-900 hover:text-emerald-700 transition-colors"
+                    >
+                      {issue.title}
+                    </Link>
+                    {issue.location?.city && (
+                      <p className="text-xs text-slate-500 flex items-center gap-1">
+                        <MapPin className="h-3.5 w-3.5" />
+                        <span>{issue.location.address || issue.location.city}</span>
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-4 pt-1 text-xs text-slate-600">
+                      <span>
+                        Budget:{" "}
+                        <strong className="text-slate-900">
+                          {formatINR(issue.fundingSnapshot?.providerBudgetPaise)}
+                        </strong>
+                      </span>
+                      <span>
+                        Operational Released:{" "}
+                        <strong className="text-emerald-700">
+                          {formatINR(issue.fundingSnapshot?.operationalSupportPaise)}
+                        </strong>
+                      </span>
+                      {issue.executionDetails?.activeSchedule?.scheduledStartAt && (
+                        <span className="flex items-center gap-1">
+                          <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                          Active Start:{" "}
+                          <strong>
+                            {formatScheduledDateTime(
+                              issue.executionDetails.activeSchedule.scheduledStartAt,
+                              issue.executionDetails.activeSchedule.timezone
+                            )}
+                          </strong>
+                        </span>
+                      )}
+                      {completionMs !== null && (
+                        <span className="flex items-center gap-1">
+                          <Clock className="h-3.5 w-3.5 text-slate-400" />
+                          Scheduled End:{" "}
+                          <strong>
+                            {formatScheduledDateTime(
+                              new Date(completionMs).toISOString(),
+                              issue.executionDetails?.activeSchedule?.timezone
+                            )}
+                          </strong>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setExecutionTarget(issue)}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                      <Calendar className="h-3.5 w-3.5 text-emerald-600" />
+                      <span>Execution Schedule &amp; Actions</span>
+                    </button>
+
+                    {eligibleForCompletion && (
+                      <button
+                        type="button"
+                        onClick={() => setCompletionTarget(issue)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 transition-colors cursor-pointer"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>Update completion</span>
+                      </button>
+                    )}
+
+                    {issue.executionDetails?.completionStatus === "PENDING" && (
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                        <Clock className="h-3.5 w-3.5 text-amber-600" />
+                        <span>Pending Review</span>
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
-
-              <Link
-                to={`/provider/issues/${issue.id}`}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors shrink-0"
-              >
-                <span>Manage Execution</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
-          ))}
+            );
+          })}
         </div>
+      )}
+
+      {executionTarget && (
+        <ProviderExecutionModal
+          isOpen={Boolean(executionTarget)}
+          issue={executionTarget}
+          onClose={() => setExecutionTarget(null)}
+          onIssueUpdated={handleIssueUpdated}
+        />
+      )}
+
+      {completionTarget && (
+        <UpdateCompletionModal
+          isOpen={Boolean(completionTarget)}
+          issue={completionTarget}
+          onClose={() => setCompletionTarget(null)}
+          onSuccess={handleIssueUpdated}
+        />
       )}
 
       {totalPages > 1 && (

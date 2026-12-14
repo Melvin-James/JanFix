@@ -15,6 +15,9 @@ export interface AdminFundReleaseItem extends Issue {
 export interface AdminProviderReleasesSummary {
   readyToReleaseCount: number;
   awaitingCompletionCount: number;
+  pendingPostponementCount?: number;
+  delayedWorkCount?: number;
+  missingScheduleCount?: number;
   totalReleasedPaise: number;
   totalReleasedRupees: number;
   totalTransactionsCount: number;
@@ -189,6 +192,15 @@ export const adminExecutionService = {
       pageSize: number;
       search?: string;
       completionStatus?: "ALL" | "PENDING" | "REJECTED" | "NOT_SUBMITTED";
+      executionStatus?:
+        | "ALL"
+        | "UPCOMING"
+        | "POSTPONEMENT_REQUESTED"
+        | "POSTPONED"
+        | "RESCHEDULED"
+        | "ONGOING"
+        | "DELAYED"
+        | "MISSING_SCHEDULE";
     },
     signal?: AbortSignal
   ) {
@@ -201,6 +213,9 @@ export const adminExecutionService = {
     }
     if (params.completionStatus && params.completionStatus !== "ALL") {
       queryParams.completionStatus = params.completionStatus;
+    }
+    if (params.executionStatus && params.executionStatus !== "ALL") {
+      queryParams.executionStatus = params.executionStatus;
     }
 
     const res = await axiosInstance.get(
@@ -300,6 +315,21 @@ export const adminExecutionService = {
       ApiEndpoints.ADMIN.RELEASE_OPERATIONAL_SUPPORT(issueId)
     );
     return res.data.data as OperationalSupportReleaseResult;
+  },
+
+  async reviewPostponement(
+    issueId: string,
+    decision: "APPROVE" | "REJECT",
+    decisionMessage: string
+  ) {
+    const res = await axiosInstance.post(
+      ApiEndpoints.ADMIN.REVIEW_POSTPONEMENT(issueId),
+      {
+        decision,
+        decisionMessage,
+      }
+    );
+    return res.data.data as Issue;
   },
 
   async reviewCompletion(

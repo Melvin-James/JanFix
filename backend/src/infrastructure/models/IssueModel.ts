@@ -5,8 +5,14 @@ import { IssueVisibility } from "../../domain/enums/IssueVisibility.ts";
 import { IssueStatus } from "../../domain/enums/IssueStatus.ts";
 import { ProposalWindowStatus } from "../../domain/enums/ProposalWindowStatus.ts";
 import { ProposalFundingType } from "../../domain/enums/ProposalFundingType.ts";
+import { ExecutionStatus } from "../../domain/enums/ExecutionStatus.ts";
 import type { UploadedFile } from "../../domain/entities/UploadedFile.ts";
 import type { IssueLocation } from "../../domain/entities/IssueLocation.ts";
+import type {
+    PostponementRequestStatus,
+    ScheduleHistoryEventType,
+    ScheduleSource,
+} from "../../domain/entities/Issue.ts";
 
 export interface IssuePermissionReviewSubdocument {
     authorityName: string;
@@ -20,16 +26,93 @@ export interface IssuePermissionReviewSubdocument {
     rejectionReason?: string;
 }
 
+export interface WorkScheduleRoadmapItemSubdocument {
+    _id?: Types.ObjectId;
+    heading: string;
+    description: string;
+    startTime: string;
+    endTime: string;
+    order: number;
+}
+
+export interface WorkScheduleSnapshotSubdocument {
+    version?: number;
+    scheduledStartAt: Date;
+    scheduledCompletionAt?: Date;
+    scheduledDate?: string;
+    dateKey: string;
+    timeOfDay: string;
+    completionTimeOfDay?: string;
+    timezone: string;
+    executionRoadmap?: WorkScheduleRoadmapItemSubdocument[];
+    source: ScheduleSource;
+    setAt: Date;
+    setBy?: Types.ObjectId;
+    proposalId?: Types.ObjectId;
+    postponementRequestId?: string;
+}
+
+export interface IssueScheduleHistoryEntrySubdocument {
+    _id?: Types.ObjectId;
+    eventType: ScheduleHistoryEventType;
+    scheduleVersion?: number;
+    previousScheduledStartAt?: Date;
+    newScheduledStartAt?: Date;
+    newScheduledCompletionAt?: Date;
+    executionRoadmap?: WorkScheduleRoadmapItemSubdocument[];
+    occurredAt: Date;
+    actorId?: Types.ObjectId;
+    actorRole: "PROVIDER" | "ADMIN" | "SYSTEM";
+    publicNote?: string;
+}
+
+export interface CompletionReviewHistoryEntrySubdocument {
+    _id?: Types.ObjectId;
+    status: "PENDING" | "APPROVED" | "REJECTED";
+    description?: string;
+    proofCount: number;
+    submittedAt: Date;
+    submittedBy: Types.ObjectId;
+    reviewedBy?: Types.ObjectId;
+    reviewedAt?: Date;
+    rejectionReason?: string;
+}
+
+export interface IssuePostponementRequestSubdocument {
+    requestId: string;
+    requestedBy: Types.ObjectId;
+    requestedAt: Date;
+    referencedScheduleStartAt: Date;
+    reason: string;
+    proofDocument: UploadedFile;
+    previousExecutionStatus: ExecutionStatus;
+    status: PostponementRequestStatus;
+    reviewedBy?: Types.ObjectId;
+    reviewedAt?: Date;
+    adminDecisionMessage?: string;
+}
+
 export interface IssueExecutionDetailsSubdocument {
     expectedStartDate?: Date;
     expectedStartDateSubmittedAt?: Date;
     plannedAt?: Date;
+    executionStatus?: ExecutionStatus;
+    originalSchedule?: WorkScheduleSnapshotSubdocument;
+    activeSchedule?: WorkScheduleSnapshotSubdocument;
+    scheduleHistory?: IssueScheduleHistoryEntrySubdocument[];
+    activePostponementRequest?: IssuePostponementRequestSubdocument;
+    postponementHistory?: IssuePostponementRequestSubdocument[];
+    actualStartedAt?: Date;
+    actualStartedBy?: Types.ObjectId;
+    delayedDetectedAt?: Date;
     completionProofs?: UploadedFile[];
+    completionDescription?: string;
     completionSubmittedAt?: Date;
     completionStatus?: "PENDING" | "APPROVED" | "REJECTED";
     completionReviewedBy?: Types.ObjectId;
     completionReviewedAt?: Date;
     completionRejectionReason?: string;
+    completionReviewHistory?: CompletionReviewHistoryEntrySubdocument[];
 }
 
 export interface IssueFundingSnapshotSubdocument {
@@ -78,6 +161,119 @@ export interface IssueDocument extends Document {
     createdAt: Date;
     updatedAt: Date;
 }
+
+const workScheduleRoadmapItemSchema = new Schema<WorkScheduleRoadmapItemSubdocument>(
+    {
+        heading: { type: String, required: true, trim: true, maxlength: 100 },
+        description: { type: String, required: true, trim: true, maxlength: 1000 },
+        startTime: { type: String, required: true, trim: true },
+        endTime: { type: String, required: true, trim: true },
+        order: { type: Number, required: true, default: 0 },
+    },
+    { _id: true }
+);
+
+const workScheduleSnapshotSchema = new Schema<WorkScheduleSnapshotSubdocument>(
+    {
+        version: { type: Number, default: 1 },
+        scheduledStartAt: { type: Date, required: true },
+        scheduledCompletionAt: { type: Date },
+        scheduledDate: { type: String, trim: true, maxlength: 10 },
+        dateKey: { type: String, required: true, trim: true, maxlength: 10 },
+        timeOfDay: { type: String, required: true, trim: true, maxlength: 5 },
+        completionTimeOfDay: { type: String, trim: true, maxlength: 5 },
+        timezone: { type: String, required: true, trim: true, maxlength: 64 },
+        executionRoadmap: { type: [workScheduleRoadmapItemSchema], default: undefined },
+        source: {
+            type: String,
+            enum: ["ORIGINAL_PROPOSAL", "PROPOSAL", "PROVIDER_RESCHEDULE"],
+            required: true,
+        },
+        setAt: { type: Date, required: true },
+        setBy: { type: Schema.Types.ObjectId, ref: "User" },
+        proposalId: { type: Schema.Types.ObjectId, ref: "Proposal" },
+        postponementRequestId: { type: String, trim: true, maxlength: 100 },
+    },
+    { _id: false }
+);
+
+const scheduleHistoryEntrySchema = new Schema<IssueScheduleHistoryEntrySubdocument>(
+    {
+        eventType: {
+            type: String,
+            enum: [
+                "INITIAL_RELEASE",
+                "POSTPONEMENT_REQUESTED",
+                "POSTPONEMENT_APPROVED",
+                "POSTPONEMENT_REJECTED",
+                "RESCHEDULED",
+                "MARKED_DELAYED",
+                "WORK_STARTED",
+                "COMPLETION_SUBMITTED",
+                "COMPLETION_APPROVED",
+                "COMPLETION_REJECTED",
+            ],
+            required: true,
+        },
+        scheduleVersion: { type: Number },
+        previousScheduledStartAt: { type: Date },
+        newScheduledStartAt: { type: Date },
+        newScheduledCompletionAt: { type: Date },
+        executionRoadmap: { type: [workScheduleRoadmapItemSchema], default: undefined },
+        occurredAt: { type: Date, required: true },
+        actorId: { type: Schema.Types.ObjectId, ref: "User" },
+        actorRole: {
+            type: String,
+            enum: ["PROVIDER", "ADMIN", "SYSTEM"],
+            required: true,
+        },
+        publicNote: { type: String, trim: true, maxlength: 500 },
+    },
+    { _id: true }
+);
+
+const completionReviewHistoryEntrySchema = new Schema<CompletionReviewHistoryEntrySubdocument>(
+    {
+        status: {
+            type: String,
+            enum: ["PENDING", "APPROVED", "REJECTED"],
+            required: true,
+        },
+        description: { type: String, trim: true, maxlength: 2000 },
+        proofCount: { type: Number, required: true, min: 0 },
+        submittedAt: { type: Date, required: true },
+        submittedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+        reviewedBy: { type: Schema.Types.ObjectId, ref: "User" },
+        reviewedAt: { type: Date },
+        rejectionReason: { type: String, trim: true, maxlength: 1000 },
+    },
+    { _id: true }
+);
+
+const postponementRequestSchema = new Schema<IssuePostponementRequestSubdocument>(
+    {
+        requestId: { type: String, required: true, trim: true, maxlength: 100 },
+        requestedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+        requestedAt: { type: Date, required: true },
+        referencedScheduleStartAt: { type: Date, required: true },
+        reason: { type: String, required: true, trim: true, maxlength: 1000 },
+        proofDocument: { type: uploadedFileSchema, required: true },
+        previousExecutionStatus: {
+            type: String,
+            enum: Object.values(ExecutionStatus),
+            required: true,
+        },
+        status: {
+            type: String,
+            enum: ["PENDING", "APPROVED", "REJECTED"],
+            required: true,
+        },
+        reviewedBy: { type: Schema.Types.ObjectId, ref: "User" },
+        reviewedAt: { type: Date },
+        adminDecisionMessage: { type: String, trim: true, maxlength: 1000 },
+    },
+    { _id: false }
+);
 
 const fundingSnapshotSchema = new Schema<IssueFundingSnapshotSubdocument>(
     {
@@ -264,7 +460,20 @@ const issueSchema = new Schema<IssueDocument>(
                     expectedStartDate: { type: Date },
                     expectedStartDateSubmittedAt: { type: Date },
                     plannedAt: { type: Date },
+                    executionStatus: {
+                        type: String,
+                        enum: Object.values(ExecutionStatus),
+                    },
+                    originalSchedule: { type: workScheduleSnapshotSchema },
+                    activeSchedule: { type: workScheduleSnapshotSchema },
+                    scheduleHistory: { type: [scheduleHistoryEntrySchema], default: undefined },
+                    activePostponementRequest: { type: postponementRequestSchema },
+                    postponementHistory: { type: [postponementRequestSchema], default: undefined },
+                    actualStartedAt: { type: Date },
+                    actualStartedBy: { type: Schema.Types.ObjectId, ref: "User" },
+                    delayedDetectedAt: { type: Date },
                     completionProofs: { type: [uploadedFileSchema], default: undefined },
+                    completionDescription: { type: String, trim: true, maxlength: 2000 },
                     completionSubmittedAt: { type: Date },
                     completionStatus: {
                         type: String,
@@ -273,6 +482,10 @@ const issueSchema = new Schema<IssueDocument>(
                     completionReviewedBy: { type: Schema.Types.ObjectId, ref: "User" },
                     completionReviewedAt: { type: Date },
                     completionRejectionReason: { type: String, trim: true, maxlength: 1000 },
+                    completionReviewHistory: {
+                        type: [completionReviewHistoryEntrySchema],
+                        default: undefined,
+                    },
                 },
                 { _id: false }
             ),
@@ -310,5 +523,10 @@ issueSchema.index({ status: 1, visibility: 1 });
 issueSchema.index({ status: 1, createdAt: 1 });
 issueSchema.index({ status: 1, proposalWindowStatus: 1, proposalDeadlineAt: 1 });
 issueSchema.index({ isCommunityIssue: 1, status: 1, visibility: 1 });
+issueSchema.index({
+    status: 1,
+    "executionDetails.executionStatus": 1,
+    "executionDetails.activeSchedule.scheduledStartAt": 1,
+});
 
 export const IssueModel = model<IssueDocument>("Issue", issueSchema);

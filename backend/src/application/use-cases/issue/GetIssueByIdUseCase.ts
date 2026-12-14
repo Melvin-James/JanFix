@@ -286,20 +286,64 @@ export class GetIssueByIdUseCase implements IGetIssueByIdUseCase {
         
         const response = IssueAppMapper.toResponse(issue, {
             includeRejectionReason: isCreator || isAdmin,
+            includePrivateExecutionData: isAdmin,
         });
 
-        const refreshedCompletionProofs = response.executionDetails?.completionProofs?.length
-            ? await refreshUploadedFileUrls(response.executionDetails.completionProofs, this._storageService)
-            : undefined;
+        const urlCache = new Map<string, string>();
+        const [refreshedImages, refreshedCompletionProofs, refreshedActiveProof] = await Promise.all([
+            refreshUploadedFileUrls(response.images, this._storageService, urlCache),
+            response.executionDetails?.completionProofs?.length
+                ? refreshUploadedFileUrls(
+                      response.executionDetails.completionProofs,
+                      this._storageService,
+                      urlCache
+                  )
+                : Promise.resolve(undefined),
+            isAdmin && response.executionDetails?.activePostponementRequest?.proofDocument
+                ? refreshUploadedFileUrls(
+                      [response.executionDetails.activePostponementRequest.proofDocument],
+                      this._storageService,
+                      urlCache
+                  ).then((arr) => arr[0])
+                : Promise.resolve(undefined),
+        ]);
+
+        const refreshedPostponementHistory =
+            isAdmin && response.executionDetails?.postponementHistory?.length
+                ? await Promise.all(
+                      response.executionDetails.postponementHistory.map(async (entry) => {
+                          const refreshed = await refreshUploadedFileUrls(
+                              [entry.proofDocument],
+                              this._storageService,
+                              urlCache
+                          );
+                          return {
+                              ...entry,
+                              proofDocument: refreshed[0] ?? entry.proofDocument,
+                          };
+                      })
+                  )
+                : response.executionDetails?.postponementHistory;
 
         return {
             ...response,
-            images: await refreshUploadedFileUrls(response.images, this._storageService),
+            images: refreshedImages,
             ...(response.executionDetails
                 ? {
                     executionDetails: {
                         ...response.executionDetails,
                         ...(refreshedCompletionProofs ? { completionProofs: refreshedCompletionProofs } : {}),
+                        ...(isAdmin && response.executionDetails.activePostponementRequest && refreshedActiveProof
+                            ? {
+                                activePostponementRequest: {
+                                    ...response.executionDetails.activePostponementRequest,
+                                    proofDocument: refreshedActiveProof,
+                                },
+                            }
+                            : {}),
+                        ...(isAdmin && refreshedPostponementHistory
+                            ? { postponementHistory: refreshedPostponementHistory }
+                            : {}),
                     },
                 }
                 : {}),

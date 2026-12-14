@@ -19,6 +19,7 @@ import { CommunityContributorsSection } from "./project/CommunityContributorsSec
 import { ProjectSelectedProviderCard } from "./project/ProjectSelectedProviderCard";
 import { ProjectProposalDetailsSection } from "./project/ProjectProposalDetailsSection";
 import { JoinActivitySection } from "./project/JoinActivitySection";
+import { ProjectWorkScheduleCard } from "./project/ProjectWorkScheduleCard";
 
 export interface IssueDetailsContentProps {
   issue: Issue;
@@ -271,6 +272,8 @@ export const IssueDetailsContent: React.FC<IssueDetailsContentProps> = ({
 
             {hasSelectedProposal && (
               <>
+                <ProjectWorkScheduleCard issue={issue} />
+
                 {/* 1. Execution Roadmap & Proposal Breakdown */}
                 {issue.selectedProposal && (
                   <ProjectProposalDetailsSection proposal={issue.selectedProposal} />
@@ -344,6 +347,8 @@ export const IssueDetailsContent: React.FC<IssueDetailsContentProps> = ({
 
       {hasSelectedProposal && (
         <div className="space-y-6 pt-2">
+          <ProjectWorkScheduleCard issue={issue} />
+
           {issue.timelineEvents && issue.timelineEvents.length > 0 && (
             <ProjectTimelineSection events={issue.timelineEvents} />
           )}

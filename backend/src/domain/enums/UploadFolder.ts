@@ -24,6 +24,8 @@ export enum UploadFolder {
 
     ISSUE_COMPLETION_IMAGES = "issues/completion-images",
 
+    ISSUE_POSTPONEMENT_EVIDENCE = "issues/postponement-evidence",
+
 
     // ---------- Categories ----------
 

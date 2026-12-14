@@ -3,6 +3,7 @@ import { useParams, Link, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   AlertCircle,
+  Calendar,
   CheckCircle2,
   Clock,
   FileText,
@@ -12,10 +13,18 @@ import {
 import ProviderLayout from "../components/workspace/ProviderLayout";
 import { LoadingState } from "../../../components/UI/LoadingState";
 import { ErrorState } from "../../../components/UI/ErrorState";
+import { StatusBadge } from "../../../components/UI/StatusBadge";
 import { IssueDetailsContent } from "../../issues/components/IssueDetailsContent";
 import { SimilarIssuesSection } from "../components/SimilarIssuesSection";
+import { ProviderExecutionModal } from "../components/workspace/ProviderExecutionModal";
+import { UpdateCompletionModal } from "../components/workspace/UpdateCompletionModal";
 import { getProviderIssueDetails } from "../services/providerService";
 import type { ProviderIssueDetail } from "../types/providerTypes";
+import {
+  formatScheduledDateTime,
+  isCompletionEligible,
+  resolveScheduledCompletionMs,
+} from "../../../utils/date";
 
 export const ProviderIssueDetailsPage: React.FC = () => {
   const { issueId } = useParams<{ issueId: string }>();
@@ -23,6 +32,9 @@ export const ProviderIssueDetailsPage: React.FC = () => {
   const [issue, setIssue] = useState<ProviderIssueDetail | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string>("");
+  const [executionModalOpen, setExecutionModalOpen] = useState<boolean>(false);
+  const [completionModalOpen, setCompletionModalOpen] = useState<boolean>(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {
     let isMounted = true;
@@ -57,6 +69,38 @@ export const ProviderIssueDetailsPage: React.FC = () => {
       isMounted = false;
     };
   }, [issueId]);
+
+  useEffect(() => {
+    const syncNow = () => setNowMs(Date.now());
+    const completionMs = resolveScheduledCompletionMs(issue);
+    const delayMs =
+      completionMs !== null &&
+      completionMs > Date.now() &&
+      completionMs - Date.now() <= 24 * 60 * 60 * 1000
+        ? Math.max(500, completionMs - Date.now() + 250)
+        : null;
+    const timer = delayMs !== null ? setTimeout(syncNow, delayMs) : null;
+    window.addEventListener("focus", syncNow);
+    return () => {
+      if (timer) clearTimeout(timer);
+      window.removeEventListener("focus", syncNow);
+    };
+  }, [issue]);
+
+  const handleIssueUpdated = (updated: Partial<ProviderIssueDetail>) => {
+    setIssue((prev) =>
+      prev
+        ? {
+            ...prev,
+            ...updated,
+            hasSubmittedProposal: prev.hasSubmittedProposal,
+            proposalCount: prev.proposalCount,
+            isSelectedProvider: prev.isSelectedProvider,
+            selectedProposal: updated.selectedProposal ?? prev.selectedProposal,
+          }
+        : null
+    );
+  };
 
   const categoryId =
     issue &&
@@ -129,16 +173,72 @@ export const ProviderIssueDetailsPage: React.FC = () => {
               issue={issue}
               actions={
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 w-full">
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <div className="flex items-center gap-1.5 text-xs text-slate-600 font-medium">
                       <FileText className="h-4 w-4 text-slate-400" />
                       <span>
-                        <strong>{issue.proposalCount ?? 0}</strong> {issue.proposalCount === 1 ? "proposal" : "proposals"} submitted
+                        <strong>{issue.proposalCount ?? 0}</strong>{" "}
+                        {issue.proposalCount === 1 ? "proposal" : "proposals"} submitted
                       </span>
                     </div>
+                    {issue.isSelectedProvider &&
+                      (issue.status === "PLANNED" || issue.status === "RESOLVED") &&
+                      (issue.executionDetails?.executionStatus ||
+                        issue.status === "RESOLVED") && (
+                        <StatusBadge
+                          status={
+                            issue.status === "RESOLVED"
+                              ? "RESOLVED"
+                              : issue.executionDetails!.executionStatus!
+                          }
+                          className="text-[11px] py-0.5"
+                        />
+                      )}
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {issue.isSelectedProvider &&
+                      (issue.status === "PLANNED" || issue.status === "RESOLVED") && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setExecutionModalOpen(true)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
+                          >
+                            <Calendar className="h-3.5 w-3.5 text-emerald-600" />
+                            <span>Execution Schedule &amp; Actions</span>
+                          </button>
+
+                          {issue.status === "PLANNED" &&
+                            issue.executionDetails?.completionStatus === "PENDING" && (
+                              <span
+                                title={
+                                  issue.executionDetails.completionSubmittedAt
+                                    ? `Submitted ${formatScheduledDateTime(
+                                        issue.executionDetails.completionSubmittedAt
+                                      )}`
+                                    : undefined
+                                }
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800"
+                              >
+                                <Clock className="h-3.5 w-3.5 text-amber-600" />
+                                <span>Completion Pending Review</span>
+                              </span>
+                            )}
+
+                          {isCompletionEligible(issue, nowMs) && (
+                            <button
+                              type="button"
+                              onClick={() => setCompletionModalOpen(true)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 transition-colors cursor-pointer"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              <span>Update completion</span>
+                            </button>
+                          )}
+                        </>
+                      )}
+
                     {hasSubmitted ? (
                       <div className="flex items-center gap-2">
                         <div className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-xs font-semibold text-emerald-700">
@@ -173,6 +273,24 @@ export const ProviderIssueDetailsPage: React.FC = () => {
                 </div>
               }
             />
+
+            {issue.isSelectedProvider &&
+              (issue.status === "PLANNED" || issue.status === "RESOLVED") && (
+                <>
+                  <ProviderExecutionModal
+                    isOpen={executionModalOpen}
+                    issue={issue}
+                    onClose={() => setExecutionModalOpen(false)}
+                    onIssueUpdated={handleIssueUpdated}
+                  />
+                  <UpdateCompletionModal
+                    isOpen={completionModalOpen}
+                    issue={issue}
+                    onClose={() => setCompletionModalOpen(false)}
+                    onSuccess={handleIssueUpdated}
+                  />
+                </>
+              )}
 
             {/* Similar Issues Section */}
             {categoryId && (

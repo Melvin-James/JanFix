@@ -51,15 +51,112 @@ export interface IssueFundingSnapshot {
   selectedAt: string;
 }
 
+export type ExecutionStatus =
+  | "UPCOMING"
+  | "POSTPONEMENT_REQUESTED"
+  | "POSTPONED"
+  | "RESCHEDULED"
+  | "ONGOING"
+  | "DELAYED";
+
+export type PostponementRequestStatus = "PENDING" | "APPROVED" | "REJECTED";
+
+export type ScheduleHistoryEventType =
+  | "INITIAL_RELEASE"
+  | "POSTPONEMENT_REQUESTED"
+  | "POSTPONEMENT_APPROVED"
+  | "POSTPONEMENT_REJECTED"
+  | "RESCHEDULED"
+  | "MARKED_DELAYED"
+  | "WORK_STARTED"
+  | "COMPLETION_SUBMITTED"
+  | "COMPLETION_APPROVED"
+  | "COMPLETION_REJECTED";
+
+export interface WorkScheduleRoadmapItem {
+  id?: string;
+  heading: string;
+  description: string;
+  startTime: string;
+  endTime: string;
+  order: number;
+}
+
+export interface WorkScheduleSnapshot {
+  version?: number;
+  scheduledStartAt: string;
+  scheduledCompletionAt?: string;
+  scheduledDate?: string;
+  dateKey: string;
+  timeOfDay: string;
+  completionTimeOfDay?: string;
+  timezone: string;
+  executionRoadmap?: WorkScheduleRoadmapItem[];
+  source: "ORIGINAL_PROPOSAL" | "PROPOSAL" | "PROVIDER_RESCHEDULE";
+  setAt: string;
+  proposalId?: string;
+  postponementRequestId?: string;
+}
+
+export interface IssueScheduleHistoryItem {
+  id?: string;
+  eventType: ScheduleHistoryEventType;
+  scheduleVersion?: number;
+  previousScheduledStartAt?: string;
+  newScheduledStartAt?: string;
+  newScheduledCompletionAt?: string;
+  executionRoadmap?: WorkScheduleRoadmapItem[];
+  occurredAt: string;
+  actorRole: "PROVIDER" | "ADMIN" | "SYSTEM";
+  publicNote?: string;
+}
+
+export interface CompletionReviewHistoryItem {
+  id?: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  description?: string;
+  proofCount: number;
+  submittedAt: string;
+  submittedBy: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  rejectionReason?: string;
+}
+
+export interface IssuePostponementRequest {
+  requestId: string;
+  requestedBy: string;
+  requestedAt: string;
+  referencedScheduleStartAt: string;
+  reason: string;
+  proofDocument: UploadedFile;
+  previousExecutionStatus: ExecutionStatus;
+  status: PostponementRequestStatus;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  adminDecisionMessage?: string;
+}
+
 export interface IssueExecutionDetails {
   expectedStartDate?: string;
   expectedStartDateSubmittedAt?: string;
   plannedAt?: string;
+  executionStatus?: ExecutionStatus;
+  originalSchedule?: WorkScheduleSnapshot;
+  activeSchedule?: WorkScheduleSnapshot;
+  scheduleHistory?: IssueScheduleHistoryItem[];
+  activePostponementRequest?: IssuePostponementRequest;
+  postponementHistory?: IssuePostponementRequest[];
+  actualStartedAt?: string;
+  delayedDetectedAt?: string;
+  hasMissingOrInvalidSchedule?: boolean;
   completionProofs?: UploadedFile[];
+  completionDescription?: string;
   completionSubmittedAt?: string;
   completionStatus?: "PENDING" | "APPROVED" | "REJECTED";
   completionReviewedAt?: string;
   completionRejectionReason?: string;
+  completionReviewHistory?: CompletionReviewHistoryItem[];
 }
 
 export interface PublicSelectedProposal {

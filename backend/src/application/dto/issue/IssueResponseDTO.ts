@@ -4,6 +4,13 @@ import type { IssueVisibility } from "../../../domain/enums/IssueVisibility.ts";
 import type { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
 import type { ProposalWindowStatus } from "../../../domain/enums/ProposalWindowStatus.ts";
 import type { ProposalFundingType } from "../../../domain/enums/ProposalFundingType.ts";
+import type { ExecutionStatus } from "../../../domain/enums/ExecutionStatus.ts";
+import type {
+    PostponementRequestStatus,
+    ReviewStatus,
+    ScheduleHistoryEventType,
+    ScheduleSource,
+} from "../../../domain/entities/Issue.ts";
 
 export interface IssueFundingSnapshotDTO {
     fundingType: ProposalFundingType;
@@ -79,15 +86,90 @@ export interface IssueTimelineEventDTO {
     isCurrent: boolean;
 }
 
+export interface WorkScheduleRoadmapItemDTO {
+    id?: string | undefined;
+    heading: string;
+    description: string;
+    startTime: string;
+    endTime: string;
+    order: number;
+}
+
+export interface WorkScheduleSnapshotDTO {
+    version: number;
+    scheduledStartAt: string;
+    scheduledCompletionAt: string;
+    scheduledDate: string;
+    dateKey: string;
+    timeOfDay: string;
+    completionTimeOfDay: string;
+    timezone: string;
+    executionRoadmap: WorkScheduleRoadmapItemDTO[];
+    source: ScheduleSource;
+    setAt: string;
+    proposalId?: string | undefined;
+    postponementRequestId?: string | undefined;
+}
+
+export interface IssueScheduleHistoryItemDTO {
+    id?: string | undefined;
+    eventType: ScheduleHistoryEventType;
+    scheduleVersion?: number | undefined;
+    previousScheduledStartAt?: string | undefined;
+    newScheduledStartAt?: string | undefined;
+    newScheduledCompletionAt?: string | undefined;
+    executionRoadmap?: WorkScheduleRoadmapItemDTO[] | undefined;
+    occurredAt: string;
+    actorRole: "PROVIDER" | "ADMIN" | "SYSTEM";
+    publicNote?: string | undefined;
+}
+
+export interface CompletionReviewHistoryItemDTO {
+    id?: string | undefined;
+    status: ReviewStatus;
+    description?: string | undefined;
+    proofCount: number;
+    submittedAt: string;
+    submittedBy: string;
+    reviewedBy?: string | undefined;
+    reviewedAt?: string | undefined;
+    rejectionReason?: string | undefined;
+}
+
+export interface IssuePostponementRequestDTO {
+    requestId: string;
+    requestedBy: string;
+    requestedAt: string;
+    referencedScheduleStartAt: string;
+    reason: string;
+    proofDocument: UploadedFile;
+    previousExecutionStatus: ExecutionStatus;
+    status: PostponementRequestStatus;
+    reviewedBy?: string | undefined;
+    reviewedAt?: string | undefined;
+    adminDecisionMessage?: string | undefined;
+}
+
 export interface IssueExecutionDetailsDTO {
     expectedStartDate?: string | undefined;
     expectedStartDateSubmittedAt?: string | undefined;
     plannedAt?: string | undefined;
+    executionStatus?: ExecutionStatus | undefined;
+    originalSchedule?: WorkScheduleSnapshotDTO | undefined;
+    activeSchedule?: WorkScheduleSnapshotDTO | undefined;
+    scheduleHistory?: IssueScheduleHistoryItemDTO[] | undefined;
+    activePostponementRequest?: IssuePostponementRequestDTO | undefined;
+    postponementHistory?: IssuePostponementRequestDTO[] | undefined;
+    actualStartedAt?: string | undefined;
+    delayedDetectedAt?: string | undefined;
+    hasMissingOrInvalidSchedule?: boolean | undefined;
     completionProofs?: UploadedFile[] | undefined;
+    completionDescription?: string | undefined;
     completionSubmittedAt?: string | undefined;
     completionStatus?: "PENDING" | "APPROVED" | "REJECTED" | undefined;
     completionReviewedAt?: string | undefined;
     completionRejectionReason?: string | undefined;
+    completionReviewHistory?: CompletionReviewHistoryItemDTO[] | undefined;
 }
 
 export interface IssueResponseDTO {

@@ -25,7 +25,7 @@ import { adminExecutionService } from "../services/adminExecutionService";
 import { getIssueAIAnalysis, triggerIssueAIAnalysis } from "../services/adminAIService";
 import type { Issue } from "../../issues/types/issue";
 import type { IssueAIAnalysis } from "../types/adminAITypes";
-import { formatDate } from "../../../utils/date";
+import { formatDate, formatScheduledDateTime } from "../../../utils/date";
 import { formatPaiseToINR } from "../utils/currency";
 
 export const AdminIssueDetailsPage: React.FC = () => {
@@ -238,11 +238,20 @@ export const AdminIssueDetailsPage: React.FC = () => {
   const completionProofs = issue.executionDetails?.completionProofs ?? [];
   const completionStatus = issue.executionDetails?.completionStatus;
   const showCompletionPanel =
-    issue.status === "PLANNED" &&
+    (issue.status === "PLANNED" || issue.status === "RESOLVED") &&
     (completionProofs.length > 0 || Boolean(completionStatus));
   const isCommunityFunded =
     issue.fundingSnapshot?.fundingType === "COMMUNITY_FUNDING";
   const finalReleasePaise = issue.fundingSnapshot?.finalReleasePaise ?? 0;
+  const originalRoadmap =
+    issue.executionDetails?.originalSchedule?.executionRoadmap?.length
+      ? issue.executionDetails.originalSchedule.executionRoadmap
+      : issue.selectedProposal?.executionRoadmap ?? [];
+  const activeRoadmap =
+    issue.executionDetails?.activeSchedule?.executionRoadmap?.length
+      ? issue.executionDetails.activeSchedule.executionRoadmap
+      : originalRoadmap;
+  const completionReviewHistory = issue.executionDetails?.completionReviewHistory ?? [];
 
   return (
     <div className="p-6 space-y-6">
@@ -370,7 +379,7 @@ export const AdminIssueDetailsPage: React.FC = () => {
               )}
             </div>
 
-            {completionStatus === "PENDING" && (
+            {issue.status === "PLANNED" && completionStatus === "PENDING" && (
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
@@ -402,6 +411,74 @@ export const AdminIssueDetailsPage: React.FC = () => {
             )}
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+              <p className="text-slate-500 font-medium">Scheduled Completion Time</p>
+              <p className="mt-1 font-semibold text-slate-900">
+                {issue.executionDetails?.activeSchedule?.scheduledCompletionAt
+                  ? formatScheduledDateTime(
+                      issue.executionDetails.activeSchedule.scheduledCompletionAt,
+                      issue.executionDetails.activeSchedule.timezone
+                    )
+                  : "—"}
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+              <p className="text-slate-500 font-medium">Actual Work Started</p>
+              <p className="mt-1 font-semibold text-slate-900">
+                {issue.executionDetails?.actualStartedAt
+                  ? formatScheduledDateTime(issue.executionDetails.actualStartedAt)
+                  : "—"}
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+              <p className="text-slate-500 font-medium">Final Release Amount</p>
+              <p className="mt-1 font-bold font-mono text-emerald-700">
+                {isCommunityFunded
+                  ? formatPaiseToINR(finalReleasePaise)
+                  : "NGO Self-Funded"}
+              </p>
+            </div>
+          </div>
+
+          {issue.executionDetails?.completionDescription && (
+            <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3 text-xs text-slate-800">
+              <p className="font-semibold text-slate-600 mb-1">Provider Completion Remarks</p>
+              <p className="whitespace-pre-wrap">{issue.executionDetails.completionDescription}</p>
+            </div>
+          )}
+
+          {(originalRoadmap.length > 0 || activeRoadmap.length > 0) && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              {originalRoadmap.length > 0 && (
+                <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-1.5">
+                  <p className="font-semibold text-slate-700">Original Proposal Roadmap</p>
+                  <ul className="space-y-1">
+                    {originalRoadmap.map((step, idx) => (
+                      <li key={step.id || idx} className="flex items-center justify-between gap-2 text-slate-600">
+                        <span className="truncate">{idx + 1}. {step.heading}</span>
+                        <span className="font-mono shrink-0">{step.startTime} - {step.endTime}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {activeRoadmap.length > 0 && (
+                <div className="rounded-lg border border-indigo-200 bg-indigo-50/30 p-3 space-y-1.5">
+                  <p className="font-semibold text-indigo-900">Current Active Roadmap</p>
+                  <ul className="space-y-1">
+                    {activeRoadmap.map((step, idx) => (
+                      <li key={step.id || idx} className="flex items-center justify-between gap-2 text-slate-700">
+                        <span className="truncate font-medium">{idx + 1}. {step.heading}</span>
+                        <span className="font-mono shrink-0">{step.startTime} - {step.endTime}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
           {completionStatus === "REJECTED" &&
             issue.executionDetails?.completionRejectionReason && (
               <div className="rounded-lg border border-red-200 bg-red-50/70 p-3 text-xs text-red-800">
@@ -427,6 +504,28 @@ export const AdminIssueDetailsPage: React.FC = () => {
                   />
                 </a>
               ))}
+            </div>
+          )}
+
+          {completionReviewHistory.length > 0 && (
+            <div className="space-y-1.5 pt-2 border-t border-slate-100 text-xs">
+              <p className="font-semibold text-slate-700">Completion Review History</p>
+              <ul className="space-y-1">
+                {completionReviewHistory.map((entry, idx) => (
+                  <li
+                    key={entry.id || idx}
+                    className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 rounded bg-slate-50 px-3 py-1.5 border border-slate-100"
+                  >
+                    <span className="text-slate-700">
+                      <strong>{entry.status}</strong> ({entry.proofCount} photo{entry.proofCount === 1 ? "" : "s"})
+                      {entry.rejectionReason ? ` — ${entry.rejectionReason}` : ""}
+                    </span>
+                    <span className="text-slate-400 shrink-0">
+                      {formatScheduledDateTime(entry.reviewedAt || entry.submittedAt)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
         </div>

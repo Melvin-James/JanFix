@@ -3,12 +3,12 @@ import { HttpStatusCode } from "../../../shared/enums/HttpStatusCode.ts";
 import ApiError from "../../../shared/utils/apiError.ts";
 import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
 import { NotificationType } from "../../../domain/enums/NotificationType.ts";
-import { Role } from "../../../domain/enums/Role.ts";
 import type { UploadedFile } from "../../../domain/entities/UploadedFile.ts";
 import type { IIssueRepository } from "../../../domain/interface/IIssueRepository.ts";
 import type { IProposalRepository } from "../../../domain/interface/IProposalRepository.ts";
 import type { INotificationRepository } from "../../../domain/interface/INotificationRepository.ts";
-import { UserModel } from "../../../infrastructure/models/UserModel.ts";
+import type { IUserRepository } from "../../../domain/interface/IUserRepository.ts";
+import { UserRepository } from "../../../infrastructure/repositories/UserRepository.ts";
 
 export interface SubmitIssuePermissionInput {
     issueId: string;
@@ -23,7 +23,8 @@ export class SubmitIssuePermissionUseCase {
     constructor(
         private readonly _issueRepository: IIssueRepository,
         private readonly _proposalRepository: IProposalRepository,
-        private readonly _notificationRepository?: INotificationRepository
+        private readonly _notificationRepository?: INotificationRepository,
+        private readonly _userRepository: IUserRepository = new UserRepository()
     ) {}
 
     async execute(input: SubmitIssuePermissionInput) {
@@ -74,11 +75,11 @@ export class SubmitIssuePermissionUseCase {
 
         if (this._notificationRepository) {
             try {
-                const admins = await UserModel.find({ role: Role.ADMIN }).select("_id").lean();
-                if (admins.length > 0) {
+                const adminIds = await this._userRepository.findAdminIds();
+                if (adminIds.length > 0) {
                     await this._notificationRepository.createMany(
-                        admins.map((admin) => ({
-                            recipientId: admin._id.toString(),
+                        adminIds.map((adminId) => ({
+                            recipientId: adminId,
                             type: NotificationType.PERMISSION_SUBMITTED,
                             title: "Authority Permission Submitted",
                             message: `The selected provider has submitted authority permission documents for "${issue.title}" for admin review.`,

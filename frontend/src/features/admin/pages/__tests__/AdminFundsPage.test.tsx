@@ -74,7 +74,7 @@ describe("AdminFundsPage", () => {
     });
   });
 
-  it("renders authoritative Gross Contributions Received, Platform Fee Collected, and Provider Releases Credited independently", async () => {
+  it("renders authoritative Gross Contributions Received, Platform Fee Collected, and Provider Budget without Provider Releases Credited", async () => {
     render(
       <MemoryRouter>
         <AdminFundsPage />
@@ -97,11 +97,10 @@ describe("AdminFundsPage", () => {
     expect(feeCard).not.toBeNull();
     expect(feeCard).toHaveTextContent("₹725");
 
-    // Provider Releases Credited card
-    const releasesCard = screen.getByText("Provider Releases Credited").closest("div");
-    expect(releasesCard).not.toBeNull();
-    expect(releasesCard).toHaveTextContent("₹2,900");
-    expect(releasesCard).toHaveTextContent("Op: ₹2,900 • Final: ₹0");
+    // Provider Releases Credited card must not belong in JanFix Funds contributions summary
+    expect(
+      screen.queryByText("Provider Releases Credited")
+    ).not.toBeInTheDocument();
 
     // Issue row
     expect(screen.getByText("Waste pile")).toBeInTheDocument();
