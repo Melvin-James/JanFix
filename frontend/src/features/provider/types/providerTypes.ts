@@ -46,6 +46,7 @@ export interface ProviderIssuesResponse {
 export interface ProviderIssueDetail extends Issue {
   hasSubmittedProposal: boolean;
   proposalCount: number;
+  isSelectedProvider?: boolean;
   hasExpressedInterest?: boolean;
 }
 

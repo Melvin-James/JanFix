@@ -55,6 +55,8 @@ export const ApiEndpoints = {
     PROVIDER_RELEASES_HISTORY: "/admin/provider-releases/history",
     RELEASE_OPERATIONAL_SUPPORT: (issueId: string) =>
       `/admin/issues/${issueId}/operational-support/release`,
+    REVIEW_POSTPONEMENT: (issueId: string) =>
+      `/admin/issues/${issueId}/postponement/review`,
     REVIEW_COMPLETION: (issueId: string) =>
       `/admin/issues/${issueId}/completion/review`,
   },
@@ -69,6 +71,12 @@ export const ApiEndpoints = {
     GOAL_REACHED: "/provider/goal-reached",
     EXPECTED_START_DATE: (issueId: string) =>
       `/provider/issues/${issueId}/expected-start-date`,
+    REQUEST_POSTPONEMENT: (issueId: string) =>
+      `/provider/issues/${issueId}/postponement/request`,
+    RESCHEDULE_WORK: (issueId: string) =>
+      `/provider/issues/${issueId}/schedule/reschedule`,
+    START_WORK: (issueId: string) =>
+      `/provider/issues/${issueId}/work/start`,
   },
   UPLOAD: "/upload",
 } as const;

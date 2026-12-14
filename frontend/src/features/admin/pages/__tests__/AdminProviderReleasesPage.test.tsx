@@ -31,6 +31,7 @@ vi.mock("../../services/adminExecutionService", async (importOriginal) => {
       getAwaitingCompletion: vi.fn(),
       getReleaseHistory: vi.fn(),
       releaseOperationalSupport: vi.fn(),
+      reviewPostponement: vi.fn(),
     },
   };
 });
@@ -477,6 +478,114 @@ describe("AdminProviderReleasesPage", () => {
           /No projects are currently ready for operational support release/i
         )
       ).toBeInTheDocument();
+    });
+  });
+
+  it("17. filters Awaiting Completion by execution status and validates mandatory decision message on postponement review", async () => {
+    const user = userEvent.setup();
+    const pendingPostponeItem: AdminAwaitingCompletionItem = {
+      ...sampleAwaitingItem,
+      executionDetails: {
+        ...sampleAwaitingItem.executionDetails,
+        executionStatus: "POSTPONEMENT_REQUESTED",
+        originalSchedule: {
+          scheduledStartAt: "2030-06-15T03:30:00.000Z",
+          dateKey: "2030-06-15",
+          timeOfDay: "09:00",
+          timezone: "Asia/Kolkata",
+          source: "PROPOSAL",
+          setAt: "2030-06-10T10:00:00.000Z",
+        },
+        activeSchedule: {
+          scheduledStartAt: "2030-06-15T03:30:00.000Z",
+          dateKey: "2030-06-15",
+          timeOfDay: "09:00",
+          timezone: "Asia/Kolkata",
+          source: "PROPOSAL",
+          setAt: "2030-06-10T10:00:00.000Z",
+        },
+        activePostponementRequest: {
+          requestId: "req-1",
+          requestedBy: "provider-1",
+          requestedAt: "2030-06-14T10:00:00.000Z",
+          referencedScheduleStartAt: "2030-06-15T03:30:00.000Z",
+          reason: "Heavy monsoon flooding along access road.",
+          proofDocument: {
+            key: "issues/postponement-evidence/flood.pdf",
+            url: "https://signed.example.com/flood.pdf",
+            originalName: "flood.pdf",
+            mimeType: "application/pdf",
+            size: 1024,
+          },
+          previousExecutionStatus: "UPCOMING",
+          status: "PENDING",
+        },
+      },
+    };
+
+    mockedService.getAwaitingCompletion.mockResolvedValue({
+      issues: [pendingPostponeItem],
+      pagination: { page: 1, pageSize: 10, totalItems: 1, totalPages: 1 },
+    });
+    mockedService.reviewPostponement.mockResolvedValueOnce({
+      ...pendingPostponeItem,
+      executionDetails: {
+        ...pendingPostponeItem.executionDetails,
+        executionStatus: "POSTPONED",
+      },
+    });
+
+    renderPage();
+
+    const awaitingTab = await screen.findByRole("tab", {
+      name: /Awaiting Completion/i,
+    });
+    await user.click(awaitingTab);
+
+    await waitFor(() => {
+      expect(screen.getByText("POSTPONEMENT_REQUESTED")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Delayed" }));
+    await waitFor(() => {
+      expect(mockedService.getAwaitingCompletion).toHaveBeenLastCalledWith(
+        expect.objectContaining({ executionStatus: "DELAYED" }),
+        expect.any(AbortSignal)
+      );
+    });
+
+    // Expand accordion and test postponement review modal
+    await user.click(screen.getByRole("button", { name: /Public Park Cleaning/i }));
+    expect(
+      screen.getByText("Heavy monsoon flooding along access road.")
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: /Approve Postponement/i })
+    );
+    const dialog = screen.getByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: /Confirm Approval/i })
+    );
+    expect(
+      within(dialog).getByText(/explanatory decision message is required/i)
+    ).toBeInTheDocument();
+    expect(mockedService.reviewPostponement).not.toHaveBeenCalled();
+
+    await user.type(
+      within(dialog).getByLabelText(/Decision Message/i),
+      "Verified flood report; approved for rescheduling."
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: /Confirm Approval/i })
+    );
+
+    await waitFor(() => {
+      expect(mockedService.reviewPostponement).toHaveBeenCalledWith(
+        "issue-1",
+        "APPROVE",
+        "Verified flood report; approved for rescheduling."
+      );
     });
   });
 });

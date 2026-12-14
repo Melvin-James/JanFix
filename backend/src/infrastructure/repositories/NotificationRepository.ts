@@ -15,6 +15,7 @@ export class NotificationRepository implements INotificationRepository {
             message: data.message,
             issueId: data.issueId ? new Types.ObjectId(data.issueId) : undefined,
             proposalId: data.proposalId ? new Types.ObjectId(data.proposalId) : undefined,
+            dedupeKey: data.dedupeKey,
             metadata: data.metadata,
             isRead: data.isRead ?? false,
             readAt: data.readAt,
@@ -36,6 +37,7 @@ export class NotificationRepository implements INotificationRepository {
                 message: item.message,
                 issueId: item.issueId ? new Types.ObjectId(item.issueId) : undefined,
                 proposalId: item.proposalId ? new Types.ObjectId(item.proposalId) : undefined,
+                dedupeKey: item.dedupeKey,
                 metadata: item.metadata,
                 isRead: item.isRead ?? false,
                 readAt: item.readAt,
@@ -139,6 +141,12 @@ export class NotificationRepository implements INotificationRepository {
             issueId: new Types.ObjectId(issueId),
             type,
         });
+        return Boolean(existing);
+    }
+
+    async existsByDedupeKey(dedupeKey: string): Promise<boolean> {
+        if (!dedupeKey || !dedupeKey.trim()) return false;
+        const existing = await NotificationModel.exists({ dedupeKey: dedupeKey.trim() });
         return Boolean(existing);
     }
 }

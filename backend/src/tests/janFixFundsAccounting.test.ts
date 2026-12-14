@@ -46,6 +46,7 @@ import { GetIssueDonationsUseCase } from "../application/use-cases/donation/GetI
 import { SubmitExpectedStartDateUseCase } from "../application/use-cases/issue/SubmitExpectedStartDateUseCase.ts";
 import { ReleaseOperationalSupportUseCase } from "../application/use-cases/issue/ReleaseOperationalSupportUseCase.ts";
 import { SubmitCompletionProofUseCase } from "../application/use-cases/issue/SubmitCompletionProofUseCase.ts";
+import { StartWorkExecutionUseCase } from "../application/use-cases/issue/StartWorkExecutionUseCase.ts";
 import { ReviewIssueCompletionUseCase } from "../application/use-cases/issue/ReviewIssueCompletionUseCase.ts";
 import { AdminFundsController } from "../presentation/controllers/admin/AdminFundsController.ts";
 import { formatUtcDateOnly, getTodayUtcMidnight } from "../shared/utils/dateOnly.ts";
@@ -143,7 +144,14 @@ async function runTests() {
     const submitProofUseCase = new SubmitCompletionProofUseCase(
         issueRepo,
         proposalRepo,
-        notificationRepo
+        notificationRepo,
+        userRepo
+    );
+    const startWorkUseCase = new StartWorkExecutionUseCase(
+        issueRepo,
+        proposalRepo,
+        notificationRepo,
+        userRepo
     );
     const reviewCompletionUseCase = new ReviewIssueCompletionUseCase(
         issueRepo,
@@ -227,12 +235,15 @@ async function runTests() {
                 identity: {
                     providerName: "CleanCity Engineers",
                     providerType: ProviderType.NGO,
-                    contactEmail: `acc_prov_${ts}@test.com`,
                 },
-                applicationStatus: ApplicationStatus.APPROVED,
-                providerStatus: ProviderStatus.ACTIVE,
-                submittedAt: new Date(),
-                reviewedAt: new Date(),
+                documents: {},
+                workPreferences: {},
+                status: {
+                    applicationStatus: ApplicationStatus.APPROVED,
+                    providerStatus: ProviderStatus.ACTIVE,
+                    submittedAt: new Date(),
+                    reviewedAt: new Date(),
+                },
             },
         });
         createdUserIds.push(reporter._id, donor1._id, donor2._id, admin._id, provider._id);
@@ -622,15 +633,27 @@ async function runTests() {
         // ------------------------------------------------------------------
         // Test 5, 6, 7: COMPLETION_RELEASE credit isolation
         // ------------------------------------------------------------------
-        await submitProofUseCase.execute(issue1Id.toString(), provider._id.toString(), [
-            {
-                key: `proofs/${ts}.jpg`,
-                url: `https://example.com/${ts}.jpg`,
-                mimeType: "image/jpeg",
-                size: 2048,
-                originalName: "proof.jpg",
-            },
-        ]);
+        const todayMidnightMs = getTodayUtcMidnight().getTime();
+        const eligibleCompletionNow = new Date(todayMidnightMs + 12 * 60 * 60 * 1000); // 17:30 IST (> 17:00 IST endTime)
+        await startWorkUseCase.execute({
+            issueId: issue1Id.toString(),
+            providerUserId: provider._id.toString(),
+            serverNow: eligibleCompletionNow,
+        });
+        await submitProofUseCase.execute(
+            issue1Id.toString(),
+            provider._id.toString(),
+            [
+                {
+                    key: `proofs/${ts}.jpg`,
+                    url: `https://example.com/${ts}.jpg`,
+                    mimeType: "image/jpeg",
+                    size: 2048,
+                    originalName: "proof.jpg",
+                },
+            ],
+            { serverNow: eligibleCompletionNow }
+        );
         await reviewCompletionUseCase.execute({
             issueId: issue1Id.toString(),
             adminUserId: admin._id.toString(),

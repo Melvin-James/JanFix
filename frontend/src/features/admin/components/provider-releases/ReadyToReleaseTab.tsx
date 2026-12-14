@@ -333,7 +333,11 @@ export const ReadyToReleaseTab: React.FC<ReadyToReleaseTabProps> = ({
                             </p>
                             <p className="mt-0.5 font-semibold text-slate-900">
                               {expectedStartDate
-                                ? formatDateOnly(expectedStartDate)
+                                ? `${formatDateOnly(expectedStartDate)}${
+                                    item.selectedProposal?.executionRoadmap?.[0]?.startTime
+                                      ? ` at ${item.selectedProposal.executionRoadmap[0].startTime} IST`
+                                      : ""
+                                  }`
                                 : "—"}
                             </p>
                           </div>

@@ -8,6 +8,7 @@ export interface Notification {
     message: string;
     issueId?: string | undefined;
     proposalId?: string | undefined;
+    dedupeKey?: string | undefined;
     metadata?: Record<string, unknown> | undefined;
     isRead: boolean;
     readAt?: Date | undefined;

@@ -136,7 +136,7 @@ export const AdminFundsPage: React.FC = () => {
       {/* Summary Metrics */}
       {summary && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
               <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
                 Gross Contributions Received
@@ -168,21 +168,6 @@ export const AdminFundsPage: React.FC = () => {
               </p>
               <p className="text-[11px] text-slate-500 mt-1">
                 Allocated from goal-reached projects
-              </p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
-              <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
-                Provider Releases Credited
-              </p>
-              <p className="text-xl font-bold text-slate-900 mt-1 font-mono">
-                {formatINR(
-                  summary.operationalSupportCreditedPaise +
-                    summary.completionReleaseCreditedPaise
-                )}
-              </p>
-              <p className="text-[11px] text-slate-500 mt-1">
-                Op: {formatINR(summary.operationalSupportCreditedPaise)} • Final:{" "}
-                {formatINR(summary.completionReleaseCreditedPaise)}
               </p>
             </div>
           </div>

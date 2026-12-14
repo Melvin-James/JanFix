@@ -39,6 +39,7 @@ import { NotificationOutboxService } from "../application/services/NotificationO
 
 import { ReleaseOperationalSupportUseCase } from "../application/use-cases/issue/ReleaseOperationalSupportUseCase.ts";
 import { SubmitCompletionProofUseCase } from "../application/use-cases/issue/SubmitCompletionProofUseCase.ts";
+import { StartWorkExecutionUseCase } from "../application/use-cases/issue/StartWorkExecutionUseCase.ts";
 import { ReviewIssueCompletionUseCase } from "../application/use-cases/issue/ReviewIssueCompletionUseCase.ts";
 import { GetAdminFundReleasesUseCase } from "../application/use-cases/admin/GetAdminFundReleasesUseCase.ts";
 import { GetAdminProviderReleasesSummaryUseCase } from "../application/use-cases/admin/GetAdminProviderReleasesSummaryUseCase.ts";
@@ -214,8 +215,8 @@ async function runTests() {
                     {
                         heading: "Phase 1",
                         description: "Clean site",
-                        startTime: new Date().toISOString(),
-                        endTime: new Date(Date.now() + 86400000).toISOString(),
+                        startTime: "09:00",
+                        endTime: "17:00",
                         order: 1,
                     },
                 ],
@@ -513,20 +514,42 @@ async function runTests() {
         // -------------------------------------------------------------
         // TEST 16-18: Completion proof submission, approval -> RESOLVED + final release credit, duplicate guard
         // -------------------------------------------------------------
+        const scheduledCompletionNow = new Date(futureStartDate.getTime() + 12 * 60 * 60 * 1000); // 17:30 IST >= 17:00 IST end time
+        const startWorkUseCase = new StartWorkExecutionUseCase(
+            issueRepo,
+            proposalRepo,
+            notificationRepo,
+            userRepo
+        );
+        await startWorkUseCase.execute({
+            issueId: issue1._id.toString(),
+            providerUserId: provider1._id.toString(),
+            serverNow: scheduledCompletionNow,
+        });
+
         const submitCompletionUseCase = new SubmitCompletionProofUseCase(
             issueRepo,
             proposalRepo,
-            notificationRepo
+            notificationRepo,
+            userRepo
         );
-        await submitCompletionUseCase.execute(issue1._id.toString(), provider1._id.toString(), [
+        await submitCompletionUseCase.execute(
+            issue1._id.toString(),
+            provider1._id.toString(),
+            [
+                {
+                    key: "completion/proof1.jpg",
+                    url: "https://example.com/proof1.jpg",
+                    mimeType: "image/jpeg",
+                    size: 2048,
+                    originalName: "proof1.jpg",
+                },
+            ],
             {
-                key: "completion/proof1.jpg",
-                url: "https://example.com/proof1.jpg",
-                mimeType: "image/jpeg",
-                size: 2048,
-                originalName: "proof1.jpg",
-            },
-        ]);
+                description: "Park cleanup and final restoration completed.",
+                serverNow: scheduledCompletionNow,
+            }
+        );
 
         // Verify Awaiting Completion queue shows pending proof before approval
         const getAwaitingUseCase = new GetAdminAwaitingCompletionUseCase(issueRepo, storageService);

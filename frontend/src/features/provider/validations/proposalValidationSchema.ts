@@ -1,10 +1,33 @@
 import { z } from "zod";
 
-function parseTimeToMinutes(timeStr: string): number {
+export function parseTimeToMinutes(timeStr: string): number {
   const parts = timeStr.split(":").map(Number);
   const hours = parts[0] ?? 0;
   const minutes = parts[1] ?? 0;
   return hours * 60 + minutes;
+}
+
+export function findRoadmapOverlapError(
+  items: ReadonlyArray<{ heading: string; startTime: string; endTime: string }>
+): string | null {
+  if (!items || items.length < 2) return null;
+  const sorted = [...items]
+    .map((item, index) => ({
+      ...item,
+      index,
+      startMin: parseTimeToMinutes(item.startTime),
+      endMin: parseTimeToMinutes(item.endTime),
+    }))
+    .sort((a, b) => a.startMin - b.startMin);
+
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const current = sorted[i]!;
+    const next = sorted[i + 1]!;
+    if (current.endMin > next.startMin) {
+      return `Roadmap schedule conflict: "${current.heading}" (${current.startTime} - ${current.endTime}) overlaps with "${next.heading}" (${next.startTime} - ${next.endTime})`;
+    }
+  }
+  return null;
 }
 
 export const budgetItemFormSchema = z.object({
@@ -89,26 +112,13 @@ export const proposalFormSchema = z
   .superRefine((data, ctx) => {
     // 1. Roadmap Overlap Check
     if (data.executionRoadmap && data.executionRoadmap.length > 1) {
-      const sorted = [...data.executionRoadmap]
-        .map((item, index) => ({
-          ...item,
-          index,
-          startMin: parseTimeToMinutes(item.startTime),
-          endMin: parseTimeToMinutes(item.endTime),
-        }))
-        .sort((a, b) => a.startMin - b.startMin);
-
-      for (let i = 0; i < sorted.length - 1; i++) {
-        const current = sorted[i]!;
-        const next = sorted[i + 1]!;
-        if (current.endMin > next.startMin) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            message: `Roadmap schedule conflict: "${current.heading}" (${current.startTime} - ${current.endTime}) overlaps with "${next.heading}" (${next.startTime} - ${next.endTime})`,
-            path: ["executionRoadmap"],
-          });
-          break;
-        }
+      const overlapError = findRoadmapOverlapError(data.executionRoadmap);
+      if (overlapError) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: overlapError,
+          path: ["executionRoadmap"],
+        });
       }
     }
 

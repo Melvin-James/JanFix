@@ -34,9 +34,10 @@ export class AdminProviderReleaseMapper {
         const { issue, selectedProposal, providerUser } = entry;
         const response = IssueAppMapper.toResponse(issue, {
             includeRejectionReason: false,
+            includePrivateExecutionData: true,
         });
 
-        const [refreshedImages, refreshedProofs] = await Promise.all([
+        const [refreshedImages, refreshedProofs, refreshedPostponementProof] = await Promise.all([
             refreshUploadedFileUrls(response.images, storageService, urlCache),
             response.executionDetails?.completionProofs?.length
                 ? refreshUploadedFileUrls(
@@ -45,7 +46,30 @@ export class AdminProviderReleaseMapper {
                       urlCache
                   )
                 : Promise.resolve(undefined),
+            response.executionDetails?.activePostponementRequest?.proofDocument
+                ? refreshUploadedFileUrls(
+                      [response.executionDetails.activePostponementRequest.proofDocument],
+                      storageService,
+                      urlCache
+                  ).then((arr) => arr[0])
+                : Promise.resolve(undefined),
         ]);
+
+        const refreshedPostponementHistory = response.executionDetails?.postponementHistory?.length
+            ? await Promise.all(
+                  response.executionDetails.postponementHistory.map(async (entry) => {
+                      const refreshed = await refreshUploadedFileUrls(
+                          [entry.proofDocument],
+                          storageService,
+                          urlCache
+                      );
+                      return {
+                          ...entry,
+                          proofDocument: refreshed[0] ?? entry.proofDocument,
+                      };
+                  })
+              )
+            : response.executionDetails?.postponementHistory;
 
         let selectedProvider: AdminFundReleaseProviderDTO | undefined = undefined;
         if (providerUser) {
@@ -92,6 +116,18 @@ export class AdminProviderReleaseMapper {
                     executionDetails: {
                         ...response.executionDetails,
                         ...(refreshedProofs ? { completionProofs: refreshedProofs } : {}),
+                        ...(response.executionDetails.activePostponementRequest &&
+                        refreshedPostponementProof
+                            ? {
+                                activePostponementRequest: {
+                                    ...response.executionDetails.activePostponementRequest,
+                                    proofDocument: refreshedPostponementProof,
+                                },
+                            }
+                            : {}),
+                        ...(refreshedPostponementHistory
+                            ? { postponementHistory: refreshedPostponementHistory }
+                            : {}),
                     },
                 }
                 : {}),

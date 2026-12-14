@@ -1,15 +1,19 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   ChevronDown,
   ChevronUp,
   UserCheck,
   Calendar,
+  CalendarClock,
   Clock,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   ExternalLink,
+  History,
   Wallet,
+  XCircle,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
@@ -21,18 +25,49 @@ import {
   AdminEmptyState,
 } from "../index";
 import { StatusBadge } from "../../../../components/UI/StatusBadge";
+import { UploadedFileView } from "../../../../components/UI/UploadedFileView";
 import {
   adminExecutionService,
   type AdminAwaitingCompletionItem,
 } from "../../services/adminExecutionService";
-import { formatDate, formatDateOnly } from "../../../../utils/date";
+import {
+  formatDate,
+  formatDateOnly,
+  formatScheduledDateTime,
+} from "../../../../utils/date";
 import { formatPaiseToINR } from "../../utils/currency";
 import { ReleaseIssueAccordionDetails } from "./ReleaseIssueAccordionDetails";
+import { PostponementDecisionModal } from "./PostponementDecisionModal";
 
 const PAGE_SIZE = 10;
 
+type ExecutionFilterValue =
+  | "ALL"
+  | "UPCOMING"
+  | "POSTPONEMENT_REQUESTED"
+  | "POSTPONED"
+  | "RESCHEDULED"
+  | "ONGOING"
+  | "DELAYED"
+  | "MISSING_SCHEDULE";
+
+const EXECUTION_STATUS_OPTIONS: Array<{
+  value: ExecutionFilterValue;
+  label: string;
+}> = [
+  { value: "ALL", label: "All Execution States" },
+  { value: "UPCOMING", label: "Upcoming" },
+  { value: "POSTPONEMENT_REQUESTED", label: "Postponement Requests" },
+  { value: "POSTPONED", label: "Postponed" },
+  { value: "RESCHEDULED", label: "Rescheduled" },
+  { value: "ONGOING", label: "Ongoing" },
+  { value: "DELAYED", label: "Delayed" },
+  { value: "MISSING_SCHEDULE", label: "Missing Schedule" },
+];
+
 interface AwaitingCompletionTabProps {
   refreshSignal?: number;
+  onDecisionSuccess?: () => void;
 }
 
 function CompletionProofStatusBadge({
@@ -65,7 +100,11 @@ function CompletionProofStatusBadge({
 
 export const AwaitingCompletionTab: React.FC<AwaitingCompletionTabProps> = ({
   refreshSignal = 0,
+  onDecisionSuccess,
 }) => {
+  const [searchParams] = useSearchParams();
+  const initialIssueId = searchParams.get("issueId");
+
   const [items, setItems] = useState<AdminAwaitingCompletionItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -75,14 +114,32 @@ export const AwaitingCompletionTab: React.FC<AwaitingCompletionTabProps> = ({
   const [completionStatus, setCompletionStatus] = useState<
     "ALL" | "PENDING" | "REJECTED" | "NOT_SUBMITTED"
   >("ALL");
+  const [executionStatus, setExecutionStatus] =
+    useState<ExecutionFilterValue>("ALL");
   const [page, setPage] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
 
-  const [expandedIssueId, setExpandedIssueId] = useState<string | null>(null);
+  const [expandedIssueId, setExpandedIssueId] = useState<string | null>(
+    initialIssueId
+  );
+
+  // Postponement review modal state
+  const [reviewModalTarget, setReviewModalTarget] = useState<{
+    item: AdminAwaitingCompletionItem;
+    decision: "APPROVE" | "REJECT";
+  } | null>(null);
+  const [isReviewingPostponement, setIsReviewingPostponement] = useState(false);
+  const [postponementReviewError, setPostponementReviewError] = useState("");
 
   const abortRef = useRef<AbortController | null>(null);
   const seqRef = useRef(0);
+
+  useEffect(() => {
+    if (initialIssueId) {
+      setExpandedIssueId(initialIssueId);
+    }
+  }, [initialIssueId]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -108,6 +165,7 @@ export const AwaitingCompletionTab: React.FC<AwaitingCompletionTabProps> = ({
           pageSize: PAGE_SIZE,
           search: debouncedSearch || undefined,
           completionStatus,
+          executionStatus,
         },
         controller.signal
       );
@@ -136,16 +194,45 @@ export const AwaitingCompletionTab: React.FC<AwaitingCompletionTabProps> = ({
         setLoading(false);
       }
     }
-  }, [page, debouncedSearch, completionStatus]);
+  }, [page, debouncedSearch, completionStatus, executionStatus]);
 
   useEffect(() => {
     fetchAwaitingCompletion();
     return () => abortRef.current?.abort();
   }, [fetchAwaitingCompletion, refreshSignal]);
 
+  const handleConfirmPostponementDecision = async (decisionMessage: string) => {
+    if (!reviewModalTarget) return;
+    setIsReviewingPostponement(true);
+    setPostponementReviewError("");
+    try {
+      await adminExecutionService.reviewPostponement(
+        reviewModalTarget.item.id,
+        reviewModalTarget.decision,
+        decisionMessage
+      );
+      toast.success(
+        reviewModalTarget.decision === "APPROVE"
+          ? "Postponement request approved."
+          : "Postponement request rejected."
+      );
+      setReviewModalTarget(null);
+      await fetchAwaitingCompletion();
+      onDecisionSuccess?.();
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data
+          ?.message || "Failed to process postponement review.";
+      setPostponementReviewError(msg);
+      toast.error(msg);
+    } finally {
+      setIsReviewingPostponement(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
+      <div className="flex flex-col lg:flex-row gap-3 lg:items-center">
         <div className="flex-1 max-w-md">
           <AdminSearchBar
             value={searchInput}
@@ -153,21 +240,55 @@ export const AwaitingCompletionTab: React.FC<AwaitingCompletionTabProps> = ({
             placeholder="Search by issue title, location, or provider..."
           />
         </div>
-        <AdminFilterSelect
-          value={completionStatus}
-          onChange={(val) => {
-            setCompletionStatus(
-              val as "ALL" | "PENDING" | "REJECTED" | "NOT_SUBMITTED"
-            );
-            setPage(1);
-          }}
-          options={[
-            { value: "ALL", label: "All Proof States" },
-            { value: "PENDING", label: "Pending Review" },
-            { value: "REJECTED", label: "Proof Rejected" },
-            { value: "NOT_SUBMITTED", label: "Awaiting Submission" },
-          ]}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <AdminFilterSelect
+            value={executionStatus}
+            onChange={(val) => {
+              setExecutionStatus(val as ExecutionFilterValue);
+              setPage(1);
+            }}
+            options={EXECUTION_STATUS_OPTIONS}
+          />
+          <AdminFilterSelect
+            value={completionStatus}
+            onChange={(val) => {
+              setCompletionStatus(
+                val as "ALL" | "PENDING" | "REJECTED" | "NOT_SUBMITTED"
+              );
+              setPage(1);
+            }}
+            options={[
+              { value: "ALL", label: "All Proof States" },
+              { value: "PENDING", label: "Pending Review" },
+              { value: "REJECTED", label: "Proof Rejected" },
+              { value: "NOT_SUBMITTED", label: "Awaiting Submission" },
+            ]}
+          />
+        </div>
+      </div>
+
+      {/* Execution Status Quick Filter Pills */}
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Execution status quick filters">
+        {EXECUTION_STATUS_OPTIONS.map((opt) => {
+          const active = executionStatus === opt.value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => {
+                setExecutionStatus(opt.value);
+                setPage(1);
+              }}
+              className={`rounded-full px-3 py-1 text-xs font-medium border transition-colors cursor-pointer ${
+                active
+                  ? "bg-slate-900 text-white border-slate-900"
+                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
       </div>
 
       {loading && items.length === 0 ? (
@@ -188,7 +309,7 @@ export const AwaitingCompletionTab: React.FC<AwaitingCompletionTabProps> = ({
       ) : items.length === 0 ? (
         <AdminEmptyState
           message={
-            debouncedSearch || completionStatus !== "ALL"
+            debouncedSearch || completionStatus !== "ALL" || executionStatus !== "ALL"
               ? "No awaiting-completion projects match the selected filters."
               : "No projects are currently awaiting completion after operational support release."
           }
@@ -236,6 +357,18 @@ export const AwaitingCompletionTab: React.FC<AwaitingCompletionTabProps> = ({
                           status={item.status}
                           className="text-[11px] py-0.5"
                         />
+                        {item.executionDetails?.executionStatus && (
+                          <StatusBadge
+                            status={item.executionDetails.executionStatus}
+                            className="text-[11px] py-0.5"
+                          />
+                        )}
+                        {item.executionDetails?.hasMissingOrInvalidSchedule && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                            <AlertTriangle className="h-3 w-3 text-amber-600" />
+                            <span>Missing Schedule</span>
+                          </span>
+                        )}
                         <CompletionProofStatusBadge
                           completionStatus={completionProofStatus}
                         />
@@ -246,6 +379,18 @@ export const AwaitingCompletionTab: React.FC<AwaitingCompletionTabProps> = ({
                           <UserCheck className="h-3 w-3 text-emerald-600 shrink-0" />
                           <span>{providerName}</span>
                         </span>
+                        {item.executionDetails?.activeSchedule?.scheduledStartAt && (
+                          <span className="inline-flex items-center gap-1 text-indigo-700 font-medium">
+                            <Calendar className="h-3 w-3 shrink-0" />
+                            <span>
+                              Start:{" "}
+                              {formatScheduledDateTime(
+                                item.executionDetails.activeSchedule.scheduledStartAt,
+                                item.executionDetails.activeSchedule.timezone
+                              )}
+                            </span>
+                          </span>
+                        )}
                         {releasedAt && (
                           <span>
                             Op. released: {formatDateOnly(releasedAt)}
@@ -305,15 +450,43 @@ export const AwaitingCompletionTab: React.FC<AwaitingCompletionTabProps> = ({
                         <div>
                           <p className="text-slate-500 flex items-center gap-1">
                             <Calendar className="h-3.5 w-3.5 text-indigo-600" />
-                            <span>Expected Start Date</span>
+                            <span>Active Schedule</span>
                           </p>
                           <p className="mt-0.5 font-semibold text-slate-900">
-                            {item.executionDetails?.expectedStartDate
-                              ? formatDateOnly(
-                                  item.executionDetails.expectedStartDate
+                            {item.executionDetails?.activeSchedule?.scheduledStartAt
+                              ? formatScheduledDateTime(
+                                  item.executionDetails.activeSchedule.scheduledStartAt,
+                                  item.executionDetails.activeSchedule.timezone
                                 )
+                              : item.executionDetails?.expectedStartDate
+                              ? formatDateOnly(item.executionDetails.expectedStartDate)
                               : "—"}
                           </p>
+                          {item.executionDetails?.activeSchedule?.scheduledCompletionAt && (
+                            <p className="text-[11px] text-slate-600 mt-0.5">
+                              Completion:{" "}
+                              {formatScheduledDateTime(
+                                item.executionDetails.activeSchedule.scheduledCompletionAt,
+                                item.executionDetails.activeSchedule.timezone
+                              )}
+                            </p>
+                          )}
+                          {item.executionDetails?.originalSchedule?.scheduledStartAt &&
+                            item.executionDetails.originalSchedule.scheduledStartAt !==
+                              item.executionDetails.activeSchedule?.scheduledStartAt && (
+                              <p className="text-[11px] text-slate-500 mt-0.5">
+                                Original:{" "}
+                                {formatScheduledDateTime(
+                                  item.executionDetails.originalSchedule.scheduledStartAt,
+                                  item.executionDetails.originalSchedule.timezone
+                                )}
+                              </p>
+                            )}
+                          {item.executionDetails?.actualStartedAt && (
+                            <p className="text-[11px] text-emerald-700 mt-0.5 font-medium">
+                              Started: {formatScheduledDateTime(item.executionDetails.actualStartedAt)}
+                            </p>
+                          )}
                         </div>
                         <div>
                           <p className="text-slate-500">Pending Final Release</p>
@@ -328,6 +501,136 @@ export const AwaitingCompletionTab: React.FC<AwaitingCompletionTabProps> = ({
                           </p>
                         </div>
                       </div>
+
+                      {/* Pending / Latest Postponement Request Review Panel */}
+                      {item.executionDetails?.activePostponementRequest && (
+                        <div
+                          className={`rounded-lg border p-4 space-y-3 ${
+                            item.executionDetails.activePostponementRequest.status === "PENDING"
+                              ? "border-amber-200 bg-amber-50/80"
+                              : item.executionDetails.activePostponementRequest.status === "APPROVED"
+                              ? "border-purple-200 bg-purple-50/60"
+                              : "border-slate-200 bg-white"
+                          }`}
+                        >
+                          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                            <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
+                              <CalendarClock className="h-4 w-4 text-amber-600 shrink-0" />
+                              <span>Postponement Request</span>
+                              <StatusBadge
+                                status={
+                                  item.executionDetails.activePostponementRequest.status
+                                }
+                                className="text-[11px] py-0.5"
+                              />
+                            </div>
+                            <span className="text-[11px] text-slate-500">
+                              Requested:{" "}
+                              {formatScheduledDateTime(
+                                item.executionDetails.activePostponementRequest.requestedAt
+                              )}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                            <div>
+                              <p className="text-slate-500">Referenced Schedule</p>
+                              <p className="font-semibold text-slate-900 mt-0.5">
+                                {formatScheduledDateTime(
+                                  item.executionDetails.activePostponementRequest
+                                    .referencedScheduleStartAt
+                                )}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-slate-500">Supporting Proof Document</p>
+                              <div className="mt-0.5">
+                                <UploadedFileView
+                                  file={
+                                    item.executionDetails.activePostponementRequest
+                                      .proofDocument
+                                  }
+                                  className="text-xs"
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="text-xs">
+                            <p className="text-slate-500">Provider&apos;s Reason</p>
+                            <p className="mt-0.5 text-slate-800 whitespace-pre-wrap">
+                              {item.executionDetails.activePostponementRequest.reason}
+                            </p>
+                          </div>
+
+                          {item.executionDetails.activePostponementRequest
+                            .adminDecisionMessage && (
+                            <div className="text-xs border-t border-slate-200/70 pt-2">
+                              <p className="text-slate-500">Admin Decision Message</p>
+                              <p className="mt-0.5 text-slate-800 font-medium">
+                                {
+                                  item.executionDetails.activePostponementRequest
+                                    .adminDecisionMessage
+                                }
+                              </p>
+                            </div>
+                          )}
+
+                          {item.executionDetails.activePostponementRequest.status ===
+                            "PENDING" && (
+                            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPostponementReviewError("");
+                                  setReviewModalTarget({ item, decision: "REJECT" });
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 cursor-pointer"
+                              >
+                                <XCircle className="h-3.5 w-3.5" />
+                                <span>Reject Request</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPostponementReviewError("");
+                                  setReviewModalTarget({ item, decision: "APPROVE" });
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                <span>Approve Postponement</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Schedule History */}
+                      {item.executionDetails?.scheduleHistory &&
+                        item.executionDetails.scheduleHistory.length > 0 && (
+                          <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-2">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                              <History className="h-3.5 w-3.5 text-slate-500" />
+                              <span>Schedule History</span>
+                            </div>
+                            <ul className="space-y-1.5">
+                              {item.executionDetails.scheduleHistory.map((h, idx) => (
+                                <li
+                                  key={h.id || `${h.eventType}-${idx}`}
+                                  className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 rounded bg-slate-50 px-3 py-1.5 text-xs border border-slate-100"
+                                >
+                                  <span className="text-slate-700">
+                                    {h.publicNote || h.eventType}
+                                  </span>
+                                  <span className="text-slate-400 shrink-0">
+                                    {formatScheduledDateTime(h.occurredAt)}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
 
                       {/* Completion Proof Status & Review Navigation */}
                       <div
@@ -369,6 +672,11 @@ export const AwaitingCompletionTab: React.FC<AwaitingCompletionTabProps> = ({
                                 ? ""
                                 : "s"}
                               )
+                            </p>
+                          )}
+                          {item.executionDetails?.completionDescription && (
+                            <p className="text-slate-600 line-clamp-2">
+                              Remarks: {item.executionDetails.completionDescription}
                             </p>
                           )}
                           {completionProofStatus === "REJECTED" &&
@@ -419,6 +727,20 @@ export const AwaitingCompletionTab: React.FC<AwaitingCompletionTabProps> = ({
             />
           )}
         </div>
+      )}
+
+      {reviewModalTarget && (
+        <PostponementDecisionModal
+          isOpen={Boolean(reviewModalTarget)}
+          issueTitle={reviewModalTarget.item.title}
+          decision={reviewModalTarget.decision}
+          isSubmitting={isReviewingPostponement}
+          errorMessage={postponementReviewError}
+          onConfirm={handleConfirmPostponementDecision}
+          onClose={() => {
+            if (!isReviewingPostponement) setReviewModalTarget(null);
+          }}
+        />
       )}
     </div>
   );

@@ -35,6 +35,16 @@ export interface AdminFundReleaseIssueItem {
 export interface AdminAwaitingCompletionFilters {
     search?: string | undefined;
     completionStatus?: "ALL" | "PENDING" | "REJECTED" | "NOT_SUBMITTED" | undefined;
+    executionStatus?:
+        | "ALL"
+        | "UPCOMING"
+        | "POSTPONEMENT_REQUESTED"
+        | "POSTPONED"
+        | "RESCHEDULED"
+        | "ONGOING"
+        | "DELAYED"
+        | "MISSING_SCHEDULE"
+        | undefined;
 }
 
 export interface ReviewEligibleIssueItem {
@@ -102,6 +112,11 @@ export interface IIssueRepository {
     ): Promise<PaginatedResult<AdminFundReleaseIssueItem>>;
     countReadyToReleaseIssues(): Promise<number>;
     countAwaitingCompletionIssues(): Promise<number>;
+    countAwaitingCompletionBreakdown?(): Promise<{
+        pendingPostponementCount: number;
+        delayedWorkCount: number;
+        missingScheduleCount: number;
+    }>;
     update(id: string, data: Partial<Issue>): Promise<Issue | null>;
     updateStatusIfEligible(
         id: string,

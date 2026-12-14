@@ -26,6 +26,11 @@ import { providerApplicationSchema } from "../validators/provider/providerApplic
 import { activateProviderSchema } from "../validators/provider/activateProviderValidator.ts";
 import { submitProposalSchema, updateProposalSchema } from "../validators/provider/proposalValidators.ts";
 import { submitExpectedStartDateSchema } from "../validators/provider/expectedStartDateValidator.ts";
+import {
+  requestPostponementSchema,
+  rescheduleWorkSchema,
+  submitCompletionProofSchema,
+} from "../validators/provider/workSchedulingValidator.ts";
 import { ApiEndpoints } from "../../shared/constants/apiEndpoints.ts";
 import { S3StorageService } from "../../infrastructure/storage/S3StorageService.ts";
 import { requireActiveMode } from "../middlewares/activeModeMiddleware.ts";
@@ -231,10 +236,37 @@ router.post(
 );
 
 router.post(
+  ApiEndpoints.PROVIDER.REQUEST_POSTPONEMENT,
+  authenticate,
+  requireActiveMode("SERVICE_PROVIDER"),
+  requireActiveProvider,
+  validate(requestPostponementSchema),
+  executionController.requestPostponement.bind(executionController),
+);
+
+router.post(
+  ApiEndpoints.PROVIDER.RESCHEDULE_WORK,
+  authenticate,
+  requireActiveMode("SERVICE_PROVIDER"),
+  requireActiveProvider,
+  validate(rescheduleWorkSchema),
+  executionController.rescheduleWork.bind(executionController),
+);
+
+router.post(
+  ApiEndpoints.PROVIDER.START_WORK,
+  authenticate,
+  requireActiveMode("SERVICE_PROVIDER"),
+  requireActiveProvider,
+  executionController.startWork.bind(executionController),
+);
+
+router.post(
   "/issues/:issueId/completion-proof",
   authenticate,
   requireActiveMode("SERVICE_PROVIDER"),
   requireActiveProvider,
+  validate(submitCompletionProofSchema),
   executionController.submitCompletionProof.bind(executionController),
 );
 

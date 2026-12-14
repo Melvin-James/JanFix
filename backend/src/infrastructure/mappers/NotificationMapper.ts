@@ -13,6 +13,7 @@ export class NotificationMapper {
             message: document.message,
             issueId: document.issueId ? document.issueId.toString() : undefined,
             proposalId: document.proposalId ? document.proposalId.toString() : undefined,
+            dedupeKey: document.dedupeKey ?? undefined,
             metadata: document.metadata,
             isRead: document.isRead,
             readAt: document.readAt,

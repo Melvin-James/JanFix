@@ -23,6 +23,7 @@ import { ProposalMapper } from "../mappers/ProposalMapper.ts";
 import { UserMapper } from "../mappers/UserMapper.ts";
 import type { PaginatedResult } from "../../shared/types/Pagination.ts";
 import { IssueStatus } from "../../domain/enums/IssueStatus.ts";
+import { ExecutionStatus } from "../../domain/enums/ExecutionStatus.ts";
 import { IssueVisibility } from "../../domain/enums/IssueVisibility.ts";
 import { ProposalWindowStatus } from "../../domain/enums/ProposalWindowStatus.ts";
 import { ProposalFundingType } from "../../domain/enums/ProposalFundingType.ts";
@@ -890,16 +891,63 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
         const safePageSize = Number.isInteger(pageSize) && pageSize > 0 ? Math.min(pageSize, 50) : 10;
 
         const query = this._buildAwaitingCompletionBaseQuery();
+        const andConditions: IssueFilter[] = [];
 
         if (filters?.completionStatus && filters.completionStatus !== "ALL") {
             if (filters.completionStatus === "NOT_SUBMITTED") {
-                query["executionDetails.completionStatus"] = { $exists: false };
+                andConditions.push({ "executionDetails.completionStatus": { $exists: false } });
             } else {
-                query["executionDetails.completionStatus"] = filters.completionStatus;
+                andConditions.push({ "executionDetails.completionStatus": filters.completionStatus });
+            }
+        }
+
+        if (filters?.executionStatus && filters.executionStatus !== "ALL") {
+            if (filters.executionStatus === "MISSING_SCHEDULE") {
+                andConditions.push({
+                    $or: [
+                        { "executionDetails.activeSchedule.scheduledStartAt": { $exists: false } },
+                        { "executionDetails.activeSchedule.scheduledStartAt": null },
+                    ],
+                });
+            } else if (filters.executionStatus === ExecutionStatus.UPCOMING) {
+                andConditions.push({
+                    $or: [
+                        { "executionDetails.executionStatus": ExecutionStatus.UPCOMING },
+                        {
+                            "executionDetails.executionStatus": { $exists: false },
+                            "executionDetails.actualStartedAt": { $exists: false },
+                            "executionDetails.completionStatus": { $nin: ["PENDING", "APPROVED"] },
+                        },
+                    ],
+                });
+            } else if (filters.executionStatus === ExecutionStatus.ONGOING) {
+                andConditions.push({
+                    $or: [
+                        { "executionDetails.executionStatus": ExecutionStatus.ONGOING },
+                        {
+                            "executionDetails.executionStatus": { $exists: false },
+                            $or: [
+                                { "executionDetails.actualStartedAt": { $exists: true } },
+                                { "executionDetails.completionStatus": { $in: ["PENDING", "APPROVED"] } },
+                            ],
+                        },
+                    ],
+                });
+            } else {
+                andConditions.push({
+                    "executionDetails.executionStatus": filters.executionStatus as ExecutionStatus,
+                });
             }
         }
 
         await this._applyAdminReleaseSearchFilter(query, filters?.search);
+        if (query.$or) {
+            andConditions.push({ $or: query.$or });
+            delete query.$or;
+        }
+        if (andConditions.length > 0) {
+            query.$and = andConditions;
+        }
 
         const skip = (safePage - 1) * safePageSize;
         const [docs, totalItems] = await Promise.all([
@@ -930,5 +978,31 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
 
     async countAwaitingCompletionIssues(): Promise<number> {
         return IssueModel.countDocuments(this._buildAwaitingCompletionBaseQuery());
+    }
+
+    async countAwaitingCompletionBreakdown(): Promise<{
+        pendingPostponementCount: number;
+        delayedWorkCount: number;
+        missingScheduleCount: number;
+    }> {
+        const base = this._buildAwaitingCompletionBaseQuery();
+        const [pendingPostponementCount, delayedWorkCount, missingScheduleCount] = await Promise.all([
+            IssueModel.countDocuments({
+                ...base,
+                "executionDetails.executionStatus": ExecutionStatus.POSTPONEMENT_REQUESTED,
+            }),
+            IssueModel.countDocuments({
+                ...base,
+                "executionDetails.executionStatus": ExecutionStatus.DELAYED,
+            }),
+            IssueModel.countDocuments({
+                ...base,
+                $or: [
+                    { "executionDetails.activeSchedule.scheduledStartAt": { $exists: false } },
+                    { "executionDetails.activeSchedule.scheduledStartAt": null },
+                ],
+            }),
+        ]);
+        return { pendingPostponementCount, delayedWorkCount, missingScheduleCount };
     }
 }

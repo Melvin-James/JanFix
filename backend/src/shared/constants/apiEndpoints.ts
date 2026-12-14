@@ -30,6 +30,9 @@ export const ApiEndpoints = {
     MY_PROPOSAL: "/issues/:issueId/proposals/me",
     GOAL_REACHED: "/goal-reached",
     EXPECTED_START_DATE: "/issues/:issueId/expected-start-date",
+    REQUEST_POSTPONEMENT: "/issues/:issueId/postponement/request",
+    RESCHEDULE_WORK: "/issues/:issueId/schedule/reschedule",
+    START_WORK: "/issues/:issueId/work/start",
   },
   ADMIN: {
     BASE: "/api/v1/admin",
@@ -64,6 +67,7 @@ export const ApiEndpoints = {
     PROVIDER_RELEASES_AWAITING: "/provider-releases/awaiting-completion",
     PROVIDER_RELEASES_HISTORY: "/provider-releases/history",
     RELEASE_OPERATIONAL_SUPPORT: "/issues/:issueId/operational-support/release",
+    REVIEW_POSTPONEMENT: "/issues/:issueId/postponement/review",
     REVIEW_COMPLETION: "/issues/:issueId/completion/review",
   },
   UPLOAD: {
