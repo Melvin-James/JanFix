@@ -236,5 +236,6 @@ const proposalSchema = new Schema<ProposalDocument>(
 proposalSchema.index({ issueId: 1, providerId: 1 }, { unique: true });
 proposalSchema.index({ issueId: 1, status: 1 });
 proposalSchema.index({ providerId: 1, createdAt: -1 });
+proposalSchema.index({ status: 1, providerId: 1 });
 
 export const ProposalModel = model<ProposalDocument>("Proposal", proposalSchema);

@@ -78,6 +78,7 @@ const providerWalletTransactionSchema = new Schema<ProviderWalletTransactionDocu
 // Prevent duplicate operational support or completion release credits per issue
 providerWalletTransactionSchema.index({ issueId: 1, type: 1 }, { unique: true });
 providerWalletTransactionSchema.index({ providerUserId: 1, createdAt: -1 });
+providerWalletTransactionSchema.index({ providerUserId: 1, type: 1, createdAt: -1 });
 
 export const ProviderWalletTransactionModel = model<ProviderWalletTransactionDocument>(
     "ProviderWalletTransaction",

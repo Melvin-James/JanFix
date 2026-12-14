@@ -59,6 +59,12 @@ export const ApiEndpoints = {
       `/admin/issues/${issueId}/postponement/review`,
     REVIEW_COMPLETION: (issueId: string) =>
       `/admin/issues/${issueId}/completion/review`,
+    REVENUE_OVERVIEW: "/admin/revenue/overview",
+    REVENUE_ISSUES: "/admin/revenue/issues",
+    REVENUE_ISSUE_DETAIL: (issueId: string) => `/admin/revenue/issues/${issueId}`,
+    REVENUE_PROVIDERS: "/admin/revenue/providers",
+    REVENUE_PROVIDER_DETAIL: (providerUserId: string) =>
+      `/admin/revenue/providers/${providerUserId}`,
   },
   PROVIDER: {
     BASE: "/provider",
@@ -77,6 +83,11 @@ export const ApiEndpoints = {
       `/provider/issues/${issueId}/schedule/reschedule`,
     START_WORK: (issueId: string) =>
       `/provider/issues/${issueId}/work/start`,
+    WALLET: "/provider/wallet",
+    REVENUE_OVERVIEW: "/provider/revenue/overview",
+    REVENUE_PROJECTS: "/provider/revenue/projects",
+    REVENUE_PROJECT_DETAIL: (issueId: string) =>
+      `/provider/revenue/projects/${issueId}`,
   },
   UPLOAD: "/upload",
 } as const;
