@@ -3,6 +3,8 @@ import type {
     AdminReleaseHistoryFilters,
     CreditWalletInput,
     IProviderWalletRepository,
+    ProviderWalletTotalsSummary,
+    ProviderWalletTransactionFilters,
 } from "../../domain/interface/IProviderWalletRepository.ts";
 import type {
     AdminReleaseHistoryItem,
@@ -16,6 +18,7 @@ import type {
 import type { PaginatedResult } from "../../shared/types/Pagination.ts";
 import { ProviderWalletModel } from "../models/ProviderWalletModel.ts";
 import { ProviderWalletTransactionModel } from "../models/ProviderWalletTransactionModel.ts";
+import { IssueModel } from "../models/IssueModel.ts";
 
 export class ProviderWalletRepository implements IProviderWalletRepository {
     async getOrCreateWallet(
@@ -110,14 +113,45 @@ export class ProviderWalletRepository implements IProviderWalletRepository {
     async getTransactionsByProvider(
         providerUserId: string,
         page: number,
-        limit: number
+        limit: number,
+        filters?: ProviderWalletTransactionFilters
     ): Promise<{ transactions: ProviderWalletTransaction[]; total: number }> {
         const skip = Math.max(0, (page - 1) * limit);
-        const query = { providerUserId: new Types.ObjectId(providerUserId) };
+        const query: Record<string, unknown> = {
+            providerUserId: new Types.ObjectId(providerUserId),
+        };
+
+        if (filters?.type && filters.type !== "ALL") {
+            query.type = filters.type;
+        }
+        if (filters?.status && filters.status !== "ALL") {
+            query.status = filters.status;
+        }
+        if (filters?.startDate || filters?.endDate) {
+            const range: Record<string, Date> = {};
+            if (filters.startDate) range.$gte = filters.startDate;
+            if (filters.endDate) range.$lte = filters.endDate;
+            query.createdAt = range;
+        }
+        if (filters?.search && filters.search.trim().length > 0) {
+            const escaped = filters.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const regex = new RegExp(escaped, "i");
+            const matchingIssues = await IssueModel.find({ title: regex })
+                .select("_id")
+                .lean();
+            const issueObjectIds = matchingIssues.map((i) => i._id);
+            query.$or = [
+                { description: regex },
+                ...(issueObjectIds.length > 0 ? [{ issueId: { $in: issueObjectIds } }] : []),
+                ...(Types.ObjectId.isValid(filters.search.trim())
+                    ? [{ _id: new Types.ObjectId(filters.search.trim()) }]
+                    : []),
+            ];
+        }
 
         const [docs, total] = await Promise.all([
             ProviderWalletTransactionModel.find(query)
-                .sort({ createdAt: -1 })
+                .sort({ createdAt: -1, _id: -1 })
                 .skip(skip)
                 .limit(limit)
                 .populate("issueId", "title"),
@@ -153,6 +187,69 @@ export class ProviderWalletRepository implements IProviderWalletRepository {
         });
 
         return { transactions, total };
+    }
+
+    async getProviderWalletTotalsSummary(
+        providerUserId: string
+    ): Promise<ProviderWalletTotalsSummary> {
+        if (!Types.ObjectId.isValid(providerUserId)) {
+            return {
+                completedCreditsPaise: 0,
+                completedDebitsPaise: 0,
+                operationalSupportCreditedPaise: 0,
+                completionReleaseCreditedPaise: 0,
+                completedTransactionsCount: 0,
+            };
+        }
+
+        const grouped = await ProviderWalletTransactionModel.aggregate<{
+            _id: { type: WalletTransactionType; direction: WalletTransactionDirection };
+            totalPaise: number;
+            count: number;
+        }>([
+            {
+                $match: {
+                    providerUserId: new Types.ObjectId(providerUserId),
+                    status: "COMPLETED",
+                },
+            },
+            {
+                $group: {
+                    _id: { type: "$type", direction: "$direction" },
+                    totalPaise: { $sum: "$amountPaise" },
+                    count: { $sum: 1 },
+                },
+            },
+        ]);
+
+        let completedCreditsPaise = 0;
+        let completedDebitsPaise = 0;
+        let operationalSupportCreditedPaise = 0;
+        let completionReleaseCreditedPaise = 0;
+        let completedTransactionsCount = 0;
+
+        for (const row of grouped) {
+            const amt = Math.trunc(row.totalPaise || 0);
+            completedTransactionsCount += row.count || 0;
+            if (row._id.direction === "CREDIT") {
+                completedCreditsPaise += amt;
+                if (row._id.type === "OPERATIONAL_SUPPORT") {
+                    operationalSupportCreditedPaise += amt;
+                } else if (row._id.type === "COMPLETION_RELEASE") {
+                    completionReleaseCreditedPaise += amt;
+                }
+            } else {
+                completedDebitsPaise += amt;
+            }
+        }
+
+        return {
+            completedCreditsPaise,
+            completedDebitsPaise,
+            operationalSupportCreditedPaise,
+            completionReleaseCreditedPaise,
+            completedTransactionsCount,
+        };
     }
 
     async hasTransactionForIssue(

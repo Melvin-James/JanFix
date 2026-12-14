@@ -7,7 +7,7 @@ const navigation = [
   { label: "NOC Management", icon: FileCheck, to: "/provider/noc-management" },
   { label: "Goal Reached", icon: Target, to: "/provider/goal-reached" },
   { label: "Assigned Work", icon: Briefcase, to: "/provider/assigned-work" },
-  { label: "Wallet", icon: Wallet, to: "/provider/wallet" },
+  { label: "Revenue & Wallet", icon: Wallet, to: "/provider/wallet" },
 ];
 
 interface ProviderSidebarProps {

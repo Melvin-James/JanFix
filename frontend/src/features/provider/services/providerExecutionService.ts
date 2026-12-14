@@ -3,6 +3,19 @@ import { ApiEndpoints } from "../../../shared/constants/apiEndpoints";
 import type { PaginationMeta } from "../../../shared/types/Pagination";
 import type { Issue, IssueExecutionDetails, PublicSelectedProposal } from "../../issues/types/issue";
 import type { UploadedFile } from "../../../types/uploadedFile";
+import type {
+  ProviderProjectFinancialDetail,
+  ProviderProjectFinancialItem,
+  ProviderRevenueOverview,
+} from "../types/providerRevenueTypes";
+
+export interface ProviderWalletTransactionsFilter {
+  type?: "ALL" | "OPERATIONAL_SUPPORT" | "COMPLETION_RELEASE";
+  status?: "ALL" | "COMPLETED";
+  startDate?: string;
+  endDate?: string;
+  search?: string;
+}
 
 export interface ProviderWalletData {
   id: string;
@@ -74,8 +87,23 @@ export const providerExecutionService = {
     };
   },
 
-  async getWallet(page = 1, limit = 15) {
-    const res = await axiosInstance.get("/provider/wallet", { params: { page, limit } });
+  async getWallet(
+    page = 1,
+    limit = 15,
+    filters?: ProviderWalletTransactionsFilter,
+    signal?: AbortSignal
+  ) {
+    const params: Record<string, string | number> = { page, limit };
+    if (filters?.type && filters.type !== "ALL") params.type = filters.type;
+    if (filters?.status && filters.status !== "ALL") params.status = filters.status;
+    if (filters?.startDate) params.startDate = filters.startDate;
+    if (filters?.endDate) params.endDate = filters.endDate;
+    if (filters?.search?.trim()) params.search = filters.search.trim();
+
+    const res = await axiosInstance.get(ApiEndpoints.PROVIDER.WALLET, {
+      params,
+      signal,
+    });
     return res.data.data as {
       wallet: ProviderWalletData;
       transactions: ProviderWalletTransactionItem[];
@@ -84,6 +112,54 @@ export const providerExecutionService = {
       limit: number;
       totalPages: number;
     };
+  },
+
+  async getRevenueOverview(signal?: AbortSignal): Promise<ProviderRevenueOverview> {
+    const res = await axiosInstance.get(ApiEndpoints.PROVIDER.REVENUE_OVERVIEW, {
+      signal,
+    });
+    return res.data.data as ProviderRevenueOverview;
+  },
+
+  async getRevenueProjects(
+    params: {
+      page: number;
+      pageSize: number;
+      search?: string;
+      status?: string;
+      fundingType?: string;
+    },
+    signal?: AbortSignal
+  ): Promise<{ items: ProviderProjectFinancialItem[]; pagination: PaginationMeta }> {
+    const queryParams: Record<string, string | number> = {
+      page: params.page,
+      pageSize: params.pageSize,
+    };
+    if (params.search?.trim()) queryParams.search = params.search.trim();
+    if (params.status && params.status !== "ALL") queryParams.status = params.status;
+    if (params.fundingType && params.fundingType !== "ALL") {
+      queryParams.fundingType = params.fundingType;
+    }
+
+    const res = await axiosInstance.get(ApiEndpoints.PROVIDER.REVENUE_PROJECTS, {
+      params: queryParams,
+      signal,
+    });
+    return {
+      items: (res.data.data ?? res.data.projects ?? []) as ProviderProjectFinancialItem[],
+      pagination: res.data.pagination as PaginationMeta,
+    };
+  },
+
+  async getRevenueProjectDetail(
+    issueId: string,
+    signal?: AbortSignal
+  ): Promise<ProviderProjectFinancialDetail> {
+    const res = await axiosInstance.get(
+      ApiEndpoints.PROVIDER.REVENUE_PROJECT_DETAIL(issueId),
+      { signal }
+    );
+    return res.data.data as ProviderProjectFinancialDetail;
   },
 
   async submitPermission(

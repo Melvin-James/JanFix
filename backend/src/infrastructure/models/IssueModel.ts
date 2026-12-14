@@ -528,5 +528,7 @@ issueSchema.index({
     "executionDetails.executionStatus": 1,
     "executionDetails.activeSchedule.scheduledStartAt": 1,
 });
+issueSchema.index({ "fundingSnapshot.fundingType": 1, status: 1, goalReachedAt: -1 });
+issueSchema.index({ "fundingSnapshot.fundingType": 1, "fundingSnapshot.selectedAt": -1 });
 
 export const IssueModel = model<IssueDocument>("Issue", issueSchema);

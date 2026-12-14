@@ -53,6 +53,8 @@ import AdminIssuesPage from "../features/admin/pages/AdminIssuesPage";
 import { AdminNocManagementPage } from "../features/admin/pages/AdminNocManagementPage";
 import { AdminFundsPage } from "../features/admin/pages/AdminFundsPage";
 import { AdminProviderReleasesPage } from "../features/admin/pages/AdminProviderReleasesPage";
+import { AdminPlatformRevenuePage } from "../features/admin/pages/AdminPlatformRevenuePage";
+import { AdminFundReleaseSettingsPage } from "../features/admin/pages/AdminFundReleaseSettingsPage";
 import AdminIssueDetailsPage from "../features/admin/pages/AdminIssueDetailsPage";
 import AdminProposalsPage from "../features/admin/pages/AdminProposalsPage";
 import AdminIssueProposalsPage from "../features/admin/pages/AdminIssueProposalsPage";
@@ -411,6 +413,11 @@ function AppRouter() {
         />
 
         <Route
+          path="/provider/revenue"
+          element={<Navigate to="/provider/wallet" replace />}
+        />
+
+        <Route
           path="/admin"
           element={
             <RoleProtectedRoute allowedRoles={["ADMIN"]}>
@@ -504,6 +511,28 @@ function AppRouter() {
             <RoleProtectedRoute allowedRoles={["ADMIN"]}>
               <AdminLayout>
                 <AdminProviderReleasesPage />
+              </AdminLayout>
+            </RoleProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/admin/platform-revenue"
+          element={
+            <RoleProtectedRoute allowedRoles={["ADMIN"]}>
+              <AdminLayout>
+                <AdminPlatformRevenuePage />
+              </AdminLayout>
+            </RoleProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/admin/fund-release-settings"
+          element={
+            <RoleProtectedRoute allowedRoles={["ADMIN"]}>
+              <AdminLayout>
+                <AdminFundReleaseSettingsPage />
               </AdminLayout>
             </RoleProtectedRoute>
           }

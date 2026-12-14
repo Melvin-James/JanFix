@@ -1037,6 +1037,7 @@ async function runTests() {
             getOrCreateWallet: walletRepo.getOrCreateWallet.bind(walletRepo),
             hasTransactionForIssue: walletRepo.hasTransactionForIssue.bind(walletRepo),
             getTransactionsByProvider: walletRepo.getTransactionsByProvider.bind(walletRepo),
+            getProviderWalletTotalsSummary: walletRepo.getProviderWalletTotalsSummary.bind(walletRepo),
             findAdminReleaseHistory: walletRepo.findAdminReleaseHistory.bind(walletRepo),
             getAdminReleaseTotals: walletRepo.getAdminReleaseTotals.bind(walletRepo),
             creditWalletAtomic: async () => {
