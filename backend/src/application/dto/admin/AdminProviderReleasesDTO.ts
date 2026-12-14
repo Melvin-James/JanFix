@@ -8,6 +8,9 @@ import type {
 export interface AdminProviderReleasesSummaryDTO {
     readyToReleaseCount: number;
     awaitingCompletionCount: number;
+    pendingPostponementCount?: number | undefined;
+    delayedWorkCount?: number | undefined;
+    missingScheduleCount?: number | undefined;
     totalReleasedPaise: number;
     totalReleasedRupees: number;
     totalTransactionsCount: number;

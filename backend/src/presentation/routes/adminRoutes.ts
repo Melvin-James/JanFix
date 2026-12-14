@@ -65,6 +65,7 @@ import { RejectIssueUseCase } from "../../application/use-cases/admin/RejectIssu
 import { GetIssueAIAnalysisUseCase } from "../../application/use-cases/admin/GetIssueAIAnalysisUseCase.ts";
 import { AnalyzeIssueCommentsUseCase } from "../../application/use-cases/admin/AnalyzeIssueCommentsUseCase.ts";
 import { rejectIssueSchema } from "../validators/admin/rejectIssueValidator.ts";
+import { reviewPostponementSchema } from "../validators/admin/reviewPostponementValidator.ts";
 import { ProposalRepository } from "../../infrastructure/repositories/ProposalRepository.ts";
 import { ProposalAIAnalysisRepository } from "../../infrastructure/repositories/ProposalAIAnalysisRepository.ts";
 import { GeminiProposalAIService } from "../../infrastructure/services/GeminiProposalAIService.ts";
@@ -519,6 +520,14 @@ router.post(
   authenticate,
   authorizeRoles(Role.ADMIN),
   executionController.releaseOperationalSupport.bind(executionController),
+);
+
+router.post(
+  ApiEndpoints.ADMIN.REVIEW_POSTPONEMENT,
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  validate(reviewPostponementSchema),
+  executionController.reviewPostponement.bind(executionController),
 );
 
 router.post(

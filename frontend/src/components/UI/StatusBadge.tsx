@@ -51,15 +51,19 @@ function getVariantFromStatus(status?: string): StatusBadgeVariant {
     if (
         normalized === "BLOCKED" ||
         normalized === "REJECTED" ||
-        normalized === "CANCELLED"
+        normalized === "CANCELLED" ||
+        normalized === "DELAYED"
     ) {
         return "red";
     }
-    if (normalized === "FUNDRAISING") {
+    if (normalized === "FUNDRAISING" || normalized === "RESCHEDULED") {
         return "indigo";
     }
-    if (normalized === "PLANNED") {
+    if (normalized === "PLANNED" || normalized === "UPCOMING") {
         return "blue";
+    }
+    if (normalized === "POSTPONED") {
+        return "purple";
     }
     if (
         normalized === "NOT_VERIFIED" ||
@@ -68,7 +72,8 @@ function getVariantFromStatus(status?: string): StatusBadgeVariant {
         normalized === "PENDING" ||
         normalized === "REPORTED" ||
         normalized === "IN_PROGRESS" ||
-        normalized === "ONGOING"
+        normalized === "ONGOING" ||
+        normalized === "POSTPONEMENT_REQUESTED"
     ) {
         return "amber";
     }

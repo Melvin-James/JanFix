@@ -2,6 +2,7 @@ import mongoose, { Types } from "mongoose";
 import { HttpStatusCode } from "../../../shared/enums/HttpStatusCode.ts";
 import ApiError from "../../../shared/utils/apiError.ts";
 import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
+import { ExecutionStatus } from "../../../domain/enums/ExecutionStatus.ts";
 import { ProposalFundingType } from "../../../domain/enums/ProposalFundingType.ts";
 import { ProposalStatus } from "../../../domain/enums/ProposalStatus.ts";
 import { NotificationType } from "../../../domain/enums/NotificationType.ts";
@@ -14,7 +15,15 @@ import { UserRepository } from "../../../infrastructure/repositories/UserReposit
 import { IssueModel } from "../../../infrastructure/models/IssueModel.ts";
 import { IssueMapper } from "../../../infrastructure/mappers/IssueMapper.ts";
 import { IssueAppMapper } from "../../mappers/IssueAppMapper.ts";
-import { NotificationOutboxService } from "../../services/NotificationOutboxService.ts";
+import {
+    NotificationOutboxService,
+    type OutboxNotificationPayload,
+} from "../../services/NotificationOutboxService.ts";
+import { ResolveIssueNotificationRecipientsService } from "../../services/ResolveIssueNotificationRecipientsService.ts";
+import {
+    deriveProposalSchedule,
+    formatScheduleInKolkata,
+} from "../../../shared/utils/workSchedule.ts";
 
 export class ReleaseOperationalSupportUseCase {
     constructor(
@@ -121,9 +130,65 @@ export class ReleaseOperationalSupportUseCase {
         }
 
         const now = new Date();
+        const initialSchedule = deriveProposalSchedule({
+            expectedStartDate: issue.executionDetails.expectedStartDate,
+            executionRoadmap: selectedProposal.executionRoadmap,
+            proposalId: selectedProposal.id,
+            capturedAt: now,
+            capturedBy: adminUserId,
+        });
+
+        const formattedSchedule = formatScheduleInKolkata(initialSchedule.scheduledStartAt);
+
+        const outboxService = this._notificationRepository
+            ? new NotificationOutboxService(this._notificationRepository)
+            : null;
+        const recipientResolver = new ResolveIssueNotificationRecipientsService(this._userRepository);
+        const relevantUserIds = this._notificationRepository
+            ? await recipientResolver.getRelevantIssueUserIds({
+                issueId: issue.id,
+                createdBy: issue.createdBy,
+                visibility: issue.visibility,
+                isCommunityIssue: issue.isCommunityIssue,
+                excludeUserIds: [selectedProposal.providerId, adminUserId],
+            })
+            : [];
+
+        const formattedRupees = (operationalSupportPaise / 100).toLocaleString("en-IN");
+        const outboxPayloads: OutboxNotificationPayload[] = this._notificationRepository
+            ? [
+                {
+                    dedupeKey: `OPERATIONAL_SUPPORT_RELEASED:${issue.id}:${selectedProposal.providerId}`,
+                    recipientId: selectedProposal.providerId,
+                    type: NotificationType.OPERATIONAL_SUPPORT_RELEASED,
+                    title: "Operational Support Released",
+                    message: `₹${formattedRupees} operational support has been credited to your JanFix wallet for "${issue.title}". Scheduled start: ${formattedSchedule}.`,
+                    issueId: issue.id,
+                    proposalId: selectedProposal.id,
+                    metadata: {
+                        amountPaise: operationalSupportPaise,
+                        scheduledStartAt: initialSchedule.scheduledStartAt.toISOString(),
+                    },
+                },
+                ...relevantUserIds.map((userId) => ({
+                    dedupeKey: `OPERATIONAL_SUPPORT_RELEASED:${issue.id}:${userId}`,
+                    recipientId: userId,
+                    type: NotificationType.OPERATIONAL_SUPPORT_RELEASED,
+                    title: "Project Work Scheduled",
+                    message: `Operational support has been released for "${issue.title}". Work is scheduled to begin on ${formattedSchedule}.`,
+                    issueId: issue.id,
+                    proposalId: selectedProposal.id,
+                    metadata: {
+                        scheduledStartAt: initialSchedule.scheduledStartAt.toISOString(),
+                    },
+                })),
+            ]
+            : [];
+
         const session = await mongoose.startSession();
-        let walletResult;
+        let walletResult!: Awaited<ReturnType<IProviderWalletRepository["creditWalletAtomic"]>>;
         let updatedIssueDoc;
+        let enqueuedDedupeKeys: string[] = [];
 
         try {
             session.startTransaction();
@@ -141,6 +206,50 @@ export class ReleaseOperationalSupportUseCase {
                     $set: {
                         status: IssueStatus.PLANNED,
                         "executionDetails.plannedAt": now,
+                        "executionDetails.executionStatus": ExecutionStatus.UPCOMING,
+                        "executionDetails.originalSchedule": {
+                            version: initialSchedule.version,
+                            scheduledStartAt: initialSchedule.scheduledStartAt,
+                            scheduledCompletionAt: initialSchedule.scheduledCompletionAt,
+                            scheduledDate: initialSchedule.scheduledDate,
+                            dateKey: initialSchedule.dateKey,
+                            timeOfDay: initialSchedule.timeOfDay,
+                            completionTimeOfDay: initialSchedule.completionTimeOfDay,
+                            timezone: initialSchedule.timezone,
+                            executionRoadmap: initialSchedule.executionRoadmap,
+                            source: initialSchedule.source,
+                            setAt: initialSchedule.setAt,
+                            setBy: new Types.ObjectId(adminUserId),
+                            proposalId: new Types.ObjectId(selectedProposal.id),
+                        },
+                        "executionDetails.activeSchedule": {
+                            version: initialSchedule.version,
+                            scheduledStartAt: initialSchedule.scheduledStartAt,
+                            scheduledCompletionAt: initialSchedule.scheduledCompletionAt,
+                            scheduledDate: initialSchedule.scheduledDate,
+                            dateKey: initialSchedule.dateKey,
+                            timeOfDay: initialSchedule.timeOfDay,
+                            completionTimeOfDay: initialSchedule.completionTimeOfDay,
+                            timezone: initialSchedule.timezone,
+                            executionRoadmap: initialSchedule.executionRoadmap,
+                            source: initialSchedule.source,
+                            setAt: initialSchedule.setAt,
+                            setBy: new Types.ObjectId(adminUserId),
+                            proposalId: new Types.ObjectId(selectedProposal.id),
+                        },
+                        "executionDetails.scheduleHistory": [
+                            {
+                                eventType: "INITIAL_RELEASE",
+                                scheduleVersion: initialSchedule.version,
+                                newScheduledStartAt: initialSchedule.scheduledStartAt,
+                                newScheduledCompletionAt: initialSchedule.scheduledCompletionAt,
+                                executionRoadmap: initialSchedule.executionRoadmap,
+                                occurredAt: now,
+                                actorId: new Types.ObjectId(adminUserId),
+                                actorRole: "ADMIN",
+                                publicNote: `Initial schedule activated from selected proposal (${formattedSchedule}).`,
+                            },
+                        ],
                         "fundingSnapshot.operationalSupportReleasedAt": now,
                         "fundingSnapshot.operationalSupportReleasedBy": new Types.ObjectId(adminUserId),
                     },
@@ -171,6 +280,21 @@ export class ReleaseOperationalSupportUseCase {
                 session
             );
 
+            if (outboxService && outboxPayloads.length > 0) {
+                const enrichedPayloads = outboxPayloads.map((p) =>
+                    p.recipientId === selectedProposal.providerId
+                        ? {
+                            ...p,
+                            metadata: {
+                                ...(p.metadata || {}),
+                                transactionId: walletResult.transaction.id,
+                            },
+                        }
+                        : p
+                );
+                enqueuedDedupeKeys = await outboxService.enqueueInTransaction(enrichedPayloads, session);
+            }
+
             await session.commitTransaction();
         } catch (err: unknown) {
             await session.abortTransaction();
@@ -191,27 +315,13 @@ export class ReleaseOperationalSupportUseCase {
             session.endSession();
         }
 
-        if (this._notificationRepository) {
-            const outboxService = new NotificationOutboxService(this._notificationRepository);
-            const formattedRupees = (operationalSupportPaise / 100).toLocaleString("en-IN");
-            await outboxService.dispatchWithOutboxFallback({
-                dedupeKey: `OPERATIONAL_SUPPORT_RELEASED:${issue.id}:${selectedProposal.providerId}`,
-                recipientId: selectedProposal.providerId,
-                type: NotificationType.OPERATIONAL_SUPPORT_RELEASED,
-                title: "Operational Support Released",
-                message: `₹${formattedRupees} operational support has been credited to your JanFix wallet for "${issue.title}". You can view the transaction in your wallet.`,
-                issueId: issue.id,
-                proposalId: selectedProposal.id,
-                metadata: {
-                    amountPaise: operationalSupportPaise,
-                    transactionId: walletResult.transaction.id,
-                },
-            });
+        if (outboxService && enqueuedDedupeKeys.length > 0) {
+            await outboxService.deliverByDedupeKeys(enqueuedDedupeKeys);
         }
 
         const updatedEntity = IssueMapper.toEntity(updatedIssueDoc);
         return {
-            issue: IssueAppMapper.toResponse(updatedEntity),
+            issue: IssueAppMapper.toResponse(updatedEntity, { includePrivateExecutionData: true }),
             wallet: walletResult.wallet,
             transaction: walletResult.transaction,
         };

@@ -9,15 +9,25 @@ export class GetAdminProviderReleasesSummaryUseCase {
     ) {}
 
     async execute(): Promise<AdminProviderReleasesSummaryDTO> {
-        const [readyToReleaseCount, awaitingCompletionCount, walletTotals] = await Promise.all([
+        const [readyToReleaseCount, awaitingCompletionCount, breakdown, walletTotals] = await Promise.all([
             this._issueRepository.countReadyToReleaseIssues(),
             this._issueRepository.countAwaitingCompletionIssues(),
+            this._issueRepository.countAwaitingCompletionBreakdown
+                ? this._issueRepository.countAwaitingCompletionBreakdown()
+                : Promise.resolve({
+                    pendingPostponementCount: 0,
+                    delayedWorkCount: 0,
+                    missingScheduleCount: 0,
+                }),
             this._walletRepository.getAdminReleaseTotals(),
         ]);
 
         return {
             readyToReleaseCount,
             awaitingCompletionCount,
+            pendingPostponementCount: breakdown.pendingPostponementCount,
+            delayedWorkCount: breakdown.delayedWorkCount,
+            missingScheduleCount: breakdown.missingScheduleCount,
             totalReleasedPaise: walletTotals.totalReleasedPaise,
             totalReleasedRupees: walletTotals.totalReleasedPaise / 100,
             totalTransactionsCount: walletTotals.totalTransactionsCount,

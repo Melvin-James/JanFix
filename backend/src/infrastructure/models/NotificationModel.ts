@@ -8,6 +8,7 @@ export interface NotificationDocument extends Document {
     message: string;
     issueId?: Types.ObjectId | undefined;
     proposalId?: Types.ObjectId | undefined;
+    dedupeKey?: string | undefined;
     metadata?: Record<string, unknown> | undefined;
     isRead: boolean;
     readAt?: Date | undefined;
@@ -51,6 +52,11 @@ const notificationSchema = new Schema<NotificationDocument>(
             ref: "Proposal",
             index: true,
         },
+        dedupeKey: {
+            type: String,
+            trim: true,
+            maxlength: 255,
+        },
         metadata: {
             type: Schema.Types.Mixed,
         },
@@ -71,6 +77,10 @@ const notificationSchema = new Schema<NotificationDocument>(
 // Indexes for query performance
 notificationSchema.index({ recipientId: 1, createdAt: -1 });
 notificationSchema.index({ recipientId: 1, isRead: 1, createdAt: -1 });
+notificationSchema.index(
+    { dedupeKey: 1 },
+    { unique: true, partialFilterExpression: { dedupeKey: { $type: "string" } } }
+);
 
 export const NotificationModel = model<NotificationDocument>("Notification", notificationSchema);
 

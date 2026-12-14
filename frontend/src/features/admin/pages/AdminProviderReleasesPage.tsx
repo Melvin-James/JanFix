@@ -242,7 +242,10 @@ export const AdminProviderReleasesPage: React.FC = () => {
           />
         )}
         {activeTab === "awaiting" && (
-          <AwaitingCompletionTab refreshSignal={refreshSignal} />
+          <AwaitingCompletionTab
+            refreshSignal={refreshSignal}
+            onDecisionSuccess={handleReleaseSuccess}
+          />
         )}
         {activeTab === "history" && (
           <ReleaseHistoryTab refreshSignal={refreshSignal} />

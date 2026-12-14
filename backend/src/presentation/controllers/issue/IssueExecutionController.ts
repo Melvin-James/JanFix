@@ -13,9 +13,14 @@ import { SubmitIssuePermissionUseCase } from "../../../application/use-cases/iss
 import { ReviewIssuePermissionUseCase } from "../../../application/use-cases/issue/ReviewIssuePermissionUseCase.ts";
 import { ReleaseOperationalSupportUseCase } from "../../../application/use-cases/issue/ReleaseOperationalSupportUseCase.ts";
 import { SubmitExpectedStartDateUseCase } from "../../../application/use-cases/issue/SubmitExpectedStartDateUseCase.ts";
+import { RequestWorkPostponementUseCase } from "../../../application/use-cases/issue/RequestWorkPostponementUseCase.ts";
+import { ReviewWorkPostponementUseCase } from "../../../application/use-cases/issue/ReviewWorkPostponementUseCase.ts";
+import { RescheduleWorkUseCase } from "../../../application/use-cases/issue/RescheduleWorkUseCase.ts";
+import { StartWorkExecutionUseCase } from "../../../application/use-cases/issue/StartWorkExecutionUseCase.ts";
 import { SubmitCompletionProofUseCase } from "../../../application/use-cases/issue/SubmitCompletionProofUseCase.ts";
 import { ReviewIssueCompletionUseCase } from "../../../application/use-cases/issue/ReviewIssueCompletionUseCase.ts";
 import { GetProviderGoalReachedUseCase } from "../../../application/use-cases/provider/GetProviderGoalReachedUseCase.ts";
+import { GetProviderAssignedWorkUseCase } from "../../../application/use-cases/provider/GetProviderAssignedWorkUseCase.ts";
 import { GetAdminFundReleasesUseCase } from "../../../application/use-cases/admin/GetAdminFundReleasesUseCase.ts";
 import { GetAdminProviderReleasesSummaryUseCase } from "../../../application/use-cases/admin/GetAdminProviderReleasesSummaryUseCase.ts";
 import { GetAdminAwaitingCompletionUseCase } from "../../../application/use-cases/admin/GetAdminAwaitingCompletionUseCase.ts";
@@ -25,7 +30,6 @@ import { ProposalModel } from "../../../infrastructure/models/ProposalModel.ts";
 import { S3StorageService } from "../../../infrastructure/storage/S3StorageService.ts";
 import { FundReleaseConfigurationRepository } from "../../../infrastructure/repositories/FundReleaseConfigurationRepository.ts";
 import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
-import { ProposalFundingType } from "../../../domain/enums/ProposalFundingType.ts";
 import { ProposalStatus } from "../../../domain/enums/ProposalStatus.ts";
 
 const issueRepo = new IssueRepository();
@@ -161,6 +165,126 @@ export class IssueExecutionController {
         }
     }
 
+    async requestPostponement(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const userId = req.user?.userId;
+            if (!userId) {
+                sendError(res, "Unauthorized", HttpStatusCode.UNAUTHORIZED);
+                return;
+            }
+            const issueId = req.params.issueId as string;
+            const { reason, proofDocument, referencedScheduledStartAt } = req.body;
+
+            const useCase = new RequestWorkPostponementUseCase(
+                issueRepo,
+                proposalRepo,
+                notificationRepo,
+                userRepo
+            );
+            const result = await useCase.execute({
+                issueId,
+                providerUserId: userId,
+                reason,
+                proofDocument,
+                referencedScheduledStartAt,
+            });
+
+            sendSuccess(res, result, "Work postponement request submitted for admin review.");
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    async reviewPostponement(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const adminId = req.user?.userId;
+            if (!adminId) {
+                sendError(res, "Unauthorized", HttpStatusCode.UNAUTHORIZED);
+                return;
+            }
+            const issueId = req.params.issueId as string;
+            const { decision, decisionMessage } = req.body;
+
+            const useCase = new ReviewWorkPostponementUseCase(
+                issueRepo,
+                proposalRepo,
+                notificationRepo,
+                userRepo
+            );
+            const result = await useCase.execute({
+                issueId,
+                adminUserId: adminId,
+                decision,
+                decisionMessage,
+            });
+
+            sendSuccess(
+                res,
+                result,
+                decision === "APPROVE"
+                    ? "Postponement request approved. Provider may now submit a replacement schedule."
+                    : "Postponement request rejected. Existing schedule preserved."
+            );
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    async rescheduleWork(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const userId = req.user?.userId;
+            if (!userId) {
+                sendError(res, "Unauthorized", HttpStatusCode.UNAUTHORIZED);
+                return;
+            }
+            const issueId = req.params.issueId as string;
+            const { scheduledDate, executionRoadmap } = req.body;
+
+            const useCase = new RescheduleWorkUseCase(
+                issueRepo,
+                proposalRepo,
+                notificationRepo,
+                userRepo
+            );
+            const result = await useCase.execute({
+                issueId,
+                providerUserId: userId,
+                scheduledDate,
+                executionRoadmap,
+            });
+
+            sendSuccess(res, result, "Replacement work schedule confirmed.");
+        } catch (err) {
+            next(err);
+        }
+    }
+
+    async startWork(req: Request, res: Response, next: NextFunction): Promise<void> {
+        try {
+            const userId = req.user?.userId;
+            if (!userId) {
+                sendError(res, "Unauthorized", HttpStatusCode.UNAUTHORIZED);
+                return;
+            }
+            const issueId = req.params.issueId as string;
+
+            const useCase = new StartWorkExecutionUseCase(
+                issueRepo,
+                proposalRepo,
+                notificationRepo,
+                userRepo
+            );
+            const result = await useCase.execute({
+                issueId,
+                providerUserId: userId,
+            });
+
+            sendSuccess(res, result, "Work marked as started (ONGOING).");
+        } catch (err) {
+            next(err);
+        }
+    }
+
     async submitCompletionProof(req: Request, res: Response, next: NextFunction): Promise<void> {
         try {
             const userId = req.user?.userId;
@@ -169,10 +293,15 @@ export class IssueExecutionController {
                 return;
             }
             const issueId = req.params.issueId as string;
-            const { proofs } = req.body;
+            const { proofs, description } = req.body;
 
-            const useCase = new SubmitCompletionProofUseCase(issueRepo, proposalRepo, notificationRepo);
-            const result = await useCase.execute(issueId, userId, proofs);
+            const useCase = new SubmitCompletionProofUseCase(
+                issueRepo,
+                proposalRepo,
+                notificationRepo,
+                userRepo
+            );
+            const result = await useCase.execute(issueId, userId, proofs, { description });
 
             sendSuccess(res, result, "Completion proof submitted for admin verification.");
         } catch (err) {
@@ -199,7 +328,8 @@ export class IssueExecutionController {
                 issueRepo,
                 proposalRepo,
                 walletRepo,
-                notificationRepo
+                notificationRepo,
+                userRepo
             );
             const result = await useCase.execute({
                 issueId,
@@ -229,60 +359,17 @@ export class IssueExecutionController {
             }
             const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
             const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit || "10"), 10) || 10));
-            const skip = (page - 1) * limit;
+            const executionStatus =
+                typeof req.query.executionStatus === "string" ? req.query.executionStatus : undefined;
+            const search = typeof req.query.search === "string" ? req.query.search.trim() : undefined;
 
-            const selectedProposals = await ProposalModel.find({
-                providerId: new Types.ObjectId(userId),
-                status: ProposalStatus.SELECTED,
-            })
-                .select("_id issueId")
-                .lean();
+            const useCase = new GetProviderAssignedWorkUseCase(storageService);
+            const result = await useCase.execute(userId, page, limit, {
+                executionStatus,
+                search,
+            });
 
-            const issueIds = selectedProposals.map((p) => p.issueId);
-            if (issueIds.length === 0) {
-                sendSuccess(res, {
-                    issues: [],
-                    total: 0,
-                    page,
-                    limit,
-                    totalPages: 0,
-                }, "Assigned work fetched.");
-                return;
-            }
-
-            const query = {
-                _id: { $in: issueIds },
-                "fundingSnapshot.fundingType": ProposalFundingType.COMMUNITY_FUNDING,
-                "fundingSnapshot.operationalSupportReleasedAt": { $exists: true },
-                status: { $nin: [IssueStatus.RESOLVED, IssueStatus.COMPLETED] },
-            };
-
-            const [docs, total] = await Promise.all([
-                IssueModel.find(query)
-                    .sort({ updatedAt: -1 })
-                    .skip(skip)
-                    .limit(limit)
-                    .populate("category", "name")
-                    .lean(),
-                IssueModel.countDocuments(query),
-            ]);
-
-            sendSuccess(res, {
-                issues: docs.map((d) => ({
-                    id: d._id.toString(),
-                    title: d.title,
-                    status: d.status,
-                    categoryName: (d.category as unknown as { name?: string })?.name,
-                    location: d.location,
-                    fundingSnapshot: d.fundingSnapshot,
-                    executionDetails: d.executionDetails,
-                    createdAt: d.createdAt,
-                })),
-                total,
-                page,
-                limit,
-                totalPages: Math.ceil(total / limit),
-            }, "Assigned work fetched.");
+            sendSuccess(res, result, "Assigned work fetched.");
         } catch (err) {
             next(err);
         }
@@ -687,10 +774,25 @@ export class IssueExecutionController {
                     ? rawCompletionStatus
                     : undefined;
 
+            const rawExecutionStatus =
+                typeof req.query.executionStatus === "string" ? req.query.executionStatus : undefined;
+            const executionStatus =
+                rawExecutionStatus === "UPCOMING" ||
+                rawExecutionStatus === "POSTPONEMENT_REQUESTED" ||
+                rawExecutionStatus === "POSTPONED" ||
+                rawExecutionStatus === "RESCHEDULED" ||
+                rawExecutionStatus === "ONGOING" ||
+                rawExecutionStatus === "DELAYED" ||
+                rawExecutionStatus === "MISSING_SCHEDULE" ||
+                rawExecutionStatus === "ALL"
+                    ? rawExecutionStatus
+                    : undefined;
+
             const useCase = new GetAdminAwaitingCompletionUseCase(issueRepo, storageService);
             const result = await useCase.execute(page, pageSize, {
                 search,
                 completionStatus,
+                executionStatus,
             });
 
             sendPaginated(

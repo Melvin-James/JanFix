@@ -18,5 +18,6 @@ export interface INotificationRepository {
         issueId: string,
         type: NotificationType
     ): Promise<boolean>;
+    existsByDedupeKey?(dedupeKey: string): Promise<boolean>;
 }
 
