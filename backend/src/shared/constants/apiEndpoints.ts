@@ -33,6 +33,10 @@ export const ApiEndpoints = {
     REQUEST_POSTPONEMENT: "/issues/:issueId/postponement/request",
     RESCHEDULE_WORK: "/issues/:issueId/schedule/reschedule",
     START_WORK: "/issues/:issueId/work/start",
+    WALLET: "/wallet",
+    REVENUE_OVERVIEW: "/revenue/overview",
+    REVENUE_PROJECTS: "/revenue/projects",
+    REVENUE_PROJECT_DETAIL: "/revenue/projects/:issueId",
   },
   ADMIN: {
     BASE: "/api/v1/admin",
@@ -69,6 +73,11 @@ export const ApiEndpoints = {
     RELEASE_OPERATIONAL_SUPPORT: "/issues/:issueId/operational-support/release",
     REVIEW_POSTPONEMENT: "/issues/:issueId/postponement/review",
     REVIEW_COMPLETION: "/issues/:issueId/completion/review",
+    REVENUE_OVERVIEW: "/revenue/overview",
+    REVENUE_ISSUES: "/revenue/issues",
+    REVENUE_ISSUE_DETAIL: "/revenue/issues/:issueId",
+    REVENUE_PROVIDERS: "/revenue/providers",
+    REVENUE_PROVIDER_DETAIL: "/revenue/providers/:providerUserId",
   },
   UPLOAD: {
     BASE: "/api/v1/upload",

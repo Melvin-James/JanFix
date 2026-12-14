@@ -6,8 +6,10 @@ import { IssueInterestRepository } from "../../infrastructure/repositories/Issue
 import { ProposalRepository } from "../../infrastructure/repositories/ProposalRepository.ts";
 import { ProviderController } from "../controllers/provider/ProviderController.ts";
 import { IssueExecutionController } from "../controllers/issue/IssueExecutionController.ts";
+import { ProviderRevenueController } from "../controllers/provider/ProviderRevenueController.ts";
 
 const executionController = new IssueExecutionController();
+const revenueController = new ProviderRevenueController();
 import { SubmitProviderApplicationUseCase } from "../../application/use-cases/provider/SubmitProviderApplicationUseCase.ts";
 import { ResubmitProviderApplicationUseCase } from "../../application/use-cases/provider/ResubmitProviderApplicationUseCase.ts";
 import { GetProviderProfileUseCase } from "../../application/use-cases/provider/GetProviderProfileUseCase.ts";
@@ -211,11 +213,35 @@ router.get(
 );
 
 router.get(
-  "/wallet",
+  ApiEndpoints.PROVIDER.WALLET,
   authenticate,
   requireActiveMode("SERVICE_PROVIDER"),
   requireActiveProvider,
   executionController.getWallet.bind(executionController),
+);
+
+router.get(
+  ApiEndpoints.PROVIDER.REVENUE_OVERVIEW,
+  authenticate,
+  requireActiveMode("SERVICE_PROVIDER"),
+  requireActiveProvider,
+  revenueController.getOverview.bind(revenueController),
+);
+
+router.get(
+  ApiEndpoints.PROVIDER.REVENUE_PROJECTS,
+  authenticate,
+  requireActiveMode("SERVICE_PROVIDER"),
+  requireActiveProvider,
+  revenueController.getProjects.bind(revenueController),
+);
+
+router.get(
+  ApiEndpoints.PROVIDER.REVENUE_PROJECT_DETAIL,
+  authenticate,
+  requireActiveMode("SERVICE_PROVIDER"),
+  requireActiveProvider,
+  revenueController.getProjectDetail.bind(revenueController),
 );
 
 router.post(

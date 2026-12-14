@@ -27,6 +27,22 @@ export interface AdminReleaseHistoryFilters {
     endDate?: Date | undefined;
 }
 
+export interface ProviderWalletTransactionFilters {
+    type?: WalletTransactionType | "ALL" | undefined;
+    status?: WalletTransactionStatus | "ALL" | undefined;
+    startDate?: Date | undefined;
+    endDate?: Date | undefined;
+    search?: string | undefined;
+}
+
+export interface ProviderWalletTotalsSummary {
+    completedCreditsPaise: number;
+    completedDebitsPaise: number;
+    operationalSupportCreditedPaise: number;
+    completionReleaseCreditedPaise: number;
+    completedTransactionsCount: number;
+}
+
 export interface IProviderWalletRepository {
     getOrCreateWallet(providerUserId: string, session?: ClientSession): Promise<ProviderWallet>;
     creditWalletAtomic(
@@ -36,8 +52,10 @@ export interface IProviderWalletRepository {
     getTransactionsByProvider(
         providerUserId: string,
         page: number,
-        limit: number
+        limit: number,
+        filters?: ProviderWalletTransactionFilters
     ): Promise<{ transactions: ProviderWalletTransaction[]; total: number }>;
+    getProviderWalletTotalsSummary?(providerUserId: string): Promise<ProviderWalletTotalsSummary>;
     hasTransactionForIssue(issueId: string, type: WalletTransactionType): Promise<boolean>;
     findAdminReleaseHistory(
         page: number,

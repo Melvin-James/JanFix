@@ -79,9 +79,11 @@ import { NotificationRepository } from "../../infrastructure/repositories/Notifi
 import { SelectProposalUseCase } from "../../application/use-cases/admin/SelectProposalUseCase.ts";
 import { IssueExecutionController } from "../controllers/issue/IssueExecutionController.ts";
 import { AdminFundsController } from "../controllers/admin/AdminFundsController.ts";
+import { AdminRevenueController } from "../controllers/admin/AdminRevenueController.ts";
 
 const executionController = new IssueExecutionController();
 const fundsController = new AdminFundsController();
+const revenueController = new AdminRevenueController();
 
 const router = Router();
 
@@ -578,6 +580,44 @@ router.get(
   authenticate,
   authorizeRoles(Role.ADMIN),
   fundsController.getIssueTransactions.bind(fundsController),
+);
+
+// Admin Platform Revenue (read-only reporting)
+router.get(
+  ApiEndpoints.ADMIN.REVENUE_OVERVIEW,
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  revenueController.getOverview.bind(revenueController),
+);
+
+router.get(
+  ApiEndpoints.ADMIN.REVENUE_ISSUES,
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  searchRateLimit,
+  revenueController.getIssues.bind(revenueController),
+);
+
+router.get(
+  ApiEndpoints.ADMIN.REVENUE_ISSUE_DETAIL,
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  revenueController.getIssueDetail.bind(revenueController),
+);
+
+router.get(
+  ApiEndpoints.ADMIN.REVENUE_PROVIDERS,
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  searchRateLimit,
+  revenueController.getProviders.bind(revenueController),
+);
+
+router.get(
+  ApiEndpoints.ADMIN.REVENUE_PROVIDER_DETAIL,
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  revenueController.getProviderDetail.bind(revenueController),
 );
 
 export default router;

@@ -8,7 +8,9 @@ import {
   HandCoins,
   LayoutDashboard,
   Settings,
+  SlidersHorizontal,
   Tags,
+  TrendingUp,
   Users,
   AlertCircle,
 } from "lucide-react";
@@ -21,6 +23,8 @@ const navigation = [
   { label: "Proposals", icon: ClipboardCheck, to: "/admin/proposals" },
   { label: "JanFix Funds", icon: HandCoins, to: "/admin/funds" },
   { label: "Provider Releases", icon: HandCoins, to: "/admin/provider-releases" },
+  { label: "Platform Revenue", icon: TrendingUp, to: "/admin/platform-revenue" },
+  { label: "Fund Release Settings", icon: SlidersHorizontal, to: "/admin/fund-release-settings" },
 //   { label: "Activities", icon: Activity },
   { label: "Users", icon: Users, to:"/admin/users" },
   { label: "Service Providers", icon: Wrench, to:"/admin/service-providers" },

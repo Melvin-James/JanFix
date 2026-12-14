@@ -29,6 +29,8 @@ import { IssueModel } from "../../../infrastructure/models/IssueModel.ts";
 import { ProposalModel } from "../../../infrastructure/models/ProposalModel.ts";
 import { S3StorageService } from "../../../infrastructure/storage/S3StorageService.ts";
 import { FundReleaseConfigurationRepository } from "../../../infrastructure/repositories/FundReleaseConfigurationRepository.ts";
+import { parseKolkataDateBoundary } from "../../../shared/utils/financialReporting.ts";
+import type { WalletTransactionStatus, WalletTransactionType } from "../../../domain/entities/ProviderWallet.ts";
 import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
 import { ProposalStatus } from "../../../domain/enums/ProposalStatus.ts";
 
@@ -383,11 +385,39 @@ export class IssueExecutionController {
                 return;
             }
             const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
-            const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit || "15"), 10) || 15));
+            const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit || req.query.pageSize || "15"), 10) || 15));
+
+            const rawType = typeof req.query.type === "string" ? req.query.type.toUpperCase() : undefined;
+            const typeFilter: WalletTransactionType | "ALL" | undefined =
+                rawType === "OPERATIONAL_SUPPORT" || rawType === "COMPLETION_RELEASE" || rawType === "ALL"
+                    ? rawType
+                    : undefined;
+
+            const rawStatus = typeof req.query.status === "string" ? req.query.status.toUpperCase() : undefined;
+            const statusFilter: WalletTransactionStatus | "ALL" | undefined =
+                rawStatus === "COMPLETED" || rawStatus === "ALL" ? rawStatus : undefined;
+
+            const startDateStr = typeof req.query.startDate === "string" && req.query.startDate.trim() ? req.query.startDate.trim() : undefined;
+            const endDateStr = typeof req.query.endDate === "string" && req.query.endDate.trim() ? req.query.endDate.trim() : undefined;
+
+            const startDate = startDateStr ? parseKolkataDateBoundary(startDateStr, "start", "startDate") : undefined;
+            const endDate = endDateStr ? parseKolkataDateBoundary(endDateStr, "end", "endDate") : undefined;
+            if (startDate && endDate && startDate.getTime() > endDate.getTime()) {
+                sendError(res, "Start date cannot be after end date.", HttpStatusCode.BAD_REQUEST);
+                return;
+            }
+
+            const search = typeof req.query.search === "string" ? req.query.search.trim() : undefined;
 
             const [wallet, txResult] = await Promise.all([
                 walletRepo.getOrCreateWallet(userId),
-                walletRepo.getTransactionsByProvider(userId, page, limit),
+                walletRepo.getTransactionsByProvider(userId, page, limit, {
+                    type: typeFilter,
+                    status: statusFilter,
+                    startDate,
+                    endDate,
+                    search,
+                }),
             ]);
 
             sendSuccess(res, {
