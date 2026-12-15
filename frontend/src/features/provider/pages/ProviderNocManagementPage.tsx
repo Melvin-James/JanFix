@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { FileCheck, Eye, Upload, X } from "lucide-react";
 import toast from "react-hot-toast";
 import ProviderLayout from "../components/workspace/ProviderLayout";
@@ -21,7 +21,18 @@ import type { UploadedFile } from "../../../types/uploadedFile";
 
 const PAGE_SIZE = 10;
 
+const VALID_NOC_STATUSES = new Set<NocStatusFilter>(["ALL", "SUBMITTED", "NOT_SUBMITTED"]);
+
+function parseNocStatusParam(raw: string | null): NocStatusFilter {
+  const upper = raw?.trim().toUpperCase();
+  if (upper && VALID_NOC_STATUSES.has(upper as NocStatusFilter)) {
+    return upper as NocStatusFilter;
+  }
+  return "ALL";
+}
+
 export const ProviderNocManagementPage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [issues, setIssues] = useState<ProviderNocIssueItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +40,9 @@ export const ProviderNocManagementPage: React.FC = () => {
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [visibility, setVisibility] = useState<NocVisibilityFilter>("ALL");
-  const [nocStatus, setNocStatus] = useState<NocStatusFilter>("ALL");
+  const [nocStatus, setNocStatus] = useState<NocStatusFilter>(() =>
+    parseNocStatusParam(searchParams.get("nocStatus"))
+  );
   const [projectType, setProjectType] = useState<NocProjectTypeFilter>("ALL");
 
   const [page, setPage] = useState(1);
@@ -42,6 +55,28 @@ export const ProviderNocManagementPage: React.FC = () => {
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    const parsed = parseNocStatusParam(searchParams.get("nocStatus"));
+    setNocStatus((prev) => {
+      if (prev === parsed) return prev;
+      setPage(1);
+      return parsed;
+    });
+  }, [searchParams]);
+
+  const handleNocStatusChange = (val: string) => {
+    const parsed = parseNocStatusParam(val);
+    setNocStatus(parsed);
+    setPage(1);
+    const nextParams = new URLSearchParams(searchParams);
+    if (parsed === "ALL") {
+      nextParams.delete("nocStatus");
+    } else {
+      nextParams.set("nocStatus", parsed);
+    }
+    setSearchParams(nextParams);
+  };
 
   // 400ms search debounce
   useEffect(() => {
@@ -220,10 +255,7 @@ export const ProviderNocManagementPage: React.FC = () => {
 
           <FilterSelect
             value={nocStatus}
-            onChange={(val) => {
-              setNocStatus(val as NocStatusFilter);
-              setPage(1);
-            }}
+            onChange={handleNocStatusChange}
             options={[
               { label: "All NOC Status", value: "ALL" },
               { label: "NOC Submitted", value: "SUBMITTED" },

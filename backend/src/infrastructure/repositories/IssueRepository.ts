@@ -7,6 +7,10 @@ import type {
     ProviderGoalReachedIssueItem,
     AdminFundReleaseIssueItem,
     AdminAwaitingCompletionFilters,
+    AdminDashboardRawSummary,
+    AdminDashboardRawReportedItem,
+    AdminDashboardRawReleaseExceptionItem,
+    AdminDashboardRawWalletDiscrepancyItem,
 } from "../../domain/interface/IIssueRepository.ts";
 import type { Issue } from "../../domain/entities/Issue.ts";
 import type { Proposal } from "../../domain/entities/Proposal.ts";
@@ -17,6 +21,9 @@ import { IssueCommentModel } from "../models/IssueCommentModel.ts";
 import { PrivateIssueMemberModel } from "../models/PrivateIssueMemberModel.ts";
 import { ProposalModel } from "../models/ProposalModel.ts";
 import { UserModel } from "../models/UserModel.ts";
+import { ProviderWalletModel } from "../models/ProviderWalletModel.ts";
+import { ProviderWalletTransactionModel } from "../models/ProviderWalletTransactionModel.ts";
+import { NotificationModel } from "../models/NotificationModel.ts";
 import { BaseRepository } from "./base/BaseRepository.ts";
 import { IssueMapper } from "../mappers/IssueMapper.ts";
 import { ProposalMapper } from "../mappers/ProposalMapper.ts";
@@ -28,8 +35,16 @@ import { IssueVisibility } from "../../domain/enums/IssueVisibility.ts";
 import { ProposalWindowStatus } from "../../domain/enums/ProposalWindowStatus.ts";
 import { ProposalFundingType } from "../../domain/enums/ProposalFundingType.ts";
 import { ProposalStatus } from "../../domain/enums/ProposalStatus.ts";
+import { ApplicationStatus } from "../../domain/enums/ApplicationStatus.ts";
+import { Role } from "../../domain/enums/Role.ts";
+import type { NotificationType } from "../../domain/enums/NotificationType.ts";
 import { getReviewEligibilityThreshold } from "../../shared/utils/issueEligibility.ts";
 import { PROPOSAL_SUBMISSION_WINDOW_MS } from "../../shared/constants/proposal.constants.ts";
+import {
+    computeProjectReleaseState,
+    reconcileProviderWallet,
+    toSafeIntPaise,
+} from "../../shared/utils/financialReporting.ts";
 
 type IssueFilter = QueryFilter<IssueDocument>;
 
@@ -130,10 +145,13 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
         // 4. Rejected issues (PUBLIC or PRIVATE) must NOT appear in general user-facing issue listings
         const postApprovalPrivateStatuses = [
             IssueStatus.VERIFIED,
+            IssueStatus.PERMISSION_PENDING,
             IssueStatus.FUNDRAISING,
+            IssueStatus.GOAL_REACHED,
             IssueStatus.PLANNED,
             IssueStatus.ONGOING,
             IssueStatus.COMPLETED,
+            IssueStatus.RESOLVED,
         ];
 
         const baseAccessConditions: Record<string, unknown>[] = [
@@ -303,6 +321,11 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
                     status: IssueStatus.REPORTED,
                     createdAt: { $lte: threshold },
                 });
+            } else if (requestedStatus === "IN_WINDOW") {
+                andConditions.push({
+                    status: IssueStatus.REPORTED,
+                    createdAt: { $gt: threshold },
+                });
             } else {
                 andConditions.push({ status: { $in: [] } });
             }
@@ -419,15 +442,33 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
         page: number,
         pageSize: number,
         providerCategoryIds: string[],
-        filters?: { category?: string | undefined; search?: string | undefined; visibility?: string | undefined }
+        filters?: { category?: string | undefined; search?: string | undefined; visibility?: string | undefined },
+        serverNow: Date = new Date()
     ): Promise<PaginatedResult<Issue>> {
         const safePage = Number.isInteger(page) && page > 0 ? page : 1;
         const safePageSize = Number.isInteger(pageSize) && pageSize > 0 ? Math.min(pageSize, 100) : 10;
 
+        const validCategoryIds = providerCategoryIds
+            .filter((id) => Types.ObjectId.isValid(id))
+            .map((id) => new Types.ObjectId(id));
+
+        if (validCategoryIds.length === 0) {
+            return {
+                items: [],
+                pagination: {
+                    page: safePage,
+                    pageSize: safePageSize,
+                    totalItems: 0,
+                    totalPages: 0,
+                },
+            };
+        }
+
+        const fallbackThreshold = new Date(serverNow.getTime() - PROPOSAL_SUBMISSION_WINDOW_MS);
+
         const andConditions: Record<string, unknown>[] = [
             {
                 status: IssueStatus.VERIFIED,
-
                 visibility: {
                     $in: [
                         IssueVisibility.PUBLIC,
@@ -435,10 +476,35 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
                     ],
                 },
                 category: {
-                    $in: providerCategoryIds.map(
-                        (id) => new Types.ObjectId(id)
-                    ),
+                    $in: validCategoryIds,
                 },
+            },
+            {
+                $or: [
+                    { selectedProposalId: null },
+                    { selectedProposalId: { $exists: false } },
+                ],
+            },
+            {
+                proposalWindowStatus: {
+                    $nin: [ProposalWindowStatus.CLOSED, ProposalWindowStatus.CANCELLED],
+                },
+            },
+            {
+                $or: [
+                    { proposalDeadlineAt: { $gt: serverNow } },
+                    {
+                        $and: [
+                            {
+                                $or: [
+                                    { proposalDeadlineAt: null },
+                                    { proposalDeadlineAt: { $exists: false } },
+                                ],
+                            },
+                            { updatedAt: { $gt: fallbackThreshold } },
+                        ],
+                    },
+                ],
             },
         ];
 
@@ -453,8 +519,16 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
             });
         }
 
-        if(filters?.visibility && filters.visibility !== "ALL" ) {
-            andConditions.push({ visibility: filters.visibility});
+        if (filters?.visibility && filters.visibility !== "ALL") {
+            const requestedVisibility = filters.visibility.toString().toUpperCase();
+            if (
+                requestedVisibility === IssueVisibility.PUBLIC ||
+                requestedVisibility === IssueVisibility.PRIVATE
+            ) {
+                andConditions.push({ visibility: requestedVisibility as IssueVisibility });
+            } else {
+                andConditions.push({ visibility: { $in: [] } });
+            }
         }
 
         const query = { $and: andConditions };
@@ -1004,5 +1078,660 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
             }),
         ]);
         return { pendingPostponementCount, delayedWorkCount, missingScheduleCount };
+    }
+
+    async findProviderSelectedIssuesWithProposal(
+        providerUserId: string
+    ): Promise<ProviderGoalReachedIssueItem[]> {
+        if (!Types.ObjectId.isValid(providerUserId)) {
+            return [];
+        }
+
+        const selectedProposalDocs = await ProposalModel.find({
+            providerId: new Types.ObjectId(providerUserId),
+            status: ProposalStatus.SELECTED,
+        });
+
+        if (selectedProposalDocs.length === 0) {
+            return [];
+        }
+
+        const proposalMap = new Map<string, Proposal>();
+        const issueIds: Types.ObjectId[] = [];
+        for (const pDoc of selectedProposalDocs) {
+            const entity = ProposalMapper.toEntity(pDoc);
+            if (entity.id) {
+                proposalMap.set(entity.id, entity);
+            }
+            issueIds.push(pDoc.issueId);
+        }
+
+        const issueDocs = await IssueModel.find({
+            _id: { $in: issueIds },
+            status: { $ne: IssueStatus.REJECTED },
+        })
+            .populate("category", "name")
+            .sort({ updatedAt: -1 });
+
+        const items: ProviderGoalReachedIssueItem[] = [];
+        for (const doc of issueDocs) {
+            const issue = IssueMapper.toEntity(doc);
+            const selectedProposal = issue.selectedProposalId
+                ? proposalMap.get(issue.selectedProposalId)
+                : undefined;
+            if (selectedProposal) {
+                items.push({ issue, selectedProposal });
+            }
+        }
+
+        return items;
+    }
+
+    async getAdminDashboardRawSummary(
+        serverNow: Date = new Date()
+    ): Promise<AdminDashboardRawSummary> {
+        const threshold = getReviewEligibilityThreshold(serverNow);
+        const awaitingBase = this._buildAwaitingCompletionBaseQuery();
+        const readyBase = this._buildReadyToReleaseBaseQuery();
+
+        const [
+            awaitingVerificationEligibleCount,
+            awaitingVerificationInWindowCount,
+            eligibleDocs,
+            closedWindowFacetResult,
+            nocReviewsPendingCount,
+            readyForOperationalReleaseCount,
+            readyReleaseDocs,
+            completionPendingCount,
+            postponementPendingCount,
+            completionAndPostponementUniqueCount,
+            executionBucketAgg,
+            postponementDocs,
+            awaitingCompletionDocs,
+            ngoOwnFundedPlannedCount,
+            ngoOwnFundedDocs,
+            delayedDocs,
+            delayedCount,
+            missingScheduleDocs,
+            missingScheduleCount,
+            communityReleaseCandidates,
+            walletDocs,
+            walletTxAgg,
+            pendingProviderApplicationsCount,
+            resolvedProjectsCount,
+            recentIssueDocs,
+            recentWalletTxs,
+            recentApplicationDocs,
+            adminUserDocs,
+        ] = await Promise.all([
+            IssueModel.countDocuments({
+                status: IssueStatus.REPORTED,
+                createdAt: { $lte: threshold },
+            }),
+            IssueModel.countDocuments({
+                status: IssueStatus.REPORTED,
+                createdAt: { $gt: threshold },
+            }),
+            IssueModel.find({
+                status: IssueStatus.REPORTED,
+                createdAt: { $lte: threshold },
+            })
+                .populate("category", "name")
+                .populate("createdBy", "fullName email")
+                .sort({ createdAt: 1, _id: 1 })
+                .limit(8),
+            IssueModel.aggregate<{
+                awaitingSelectionCount: Array<{ count: number }>;
+                zeroProposalExpiredCount: Array<{ count: number }>;
+                awaitingSelectionItems: Array<{
+                    issueId: string;
+                    title: string;
+                    categoryName: string;
+                    submittedProposalCount: number;
+                    proposalDeadlineAt: Date;
+                }>;
+                noProposalItems: Array<{
+                    issueId: string;
+                    title: string;
+                    categoryName: string;
+                    submittedProposalCount: number;
+                    proposalDeadlineAt: Date;
+                }>;
+            }>([
+                {
+                    $match: {
+                        status: IssueStatus.VERIFIED,
+                        proposalWindowStatus: { $ne: ProposalWindowStatus.CANCELLED },
+                        proposalDeadlineAt: { $type: "date", $lte: serverNow },
+                        $or: [
+                            { selectedProposalId: null },
+                            { selectedProposalId: { $exists: false } },
+                        ],
+                    },
+                },
+                {
+                    $lookup: {
+                        from: "proposals",
+                        let: { iid: "$_id" },
+                        pipeline: [
+                            {
+                                $match: {
+                                    $expr: {
+                                        $and: [
+                                            { $eq: ["$issueId", "$$iid"] },
+                                            { $eq: ["$status", ProposalStatus.SUBMITTED] },
+                                        ],
+                                    },
+                                },
+                            },
+                            { $project: { _id: 1 } },
+                        ],
+                        as: "submittedProposalDocs",
+                    },
+                },
+                {
+                    $addFields: {
+                        submittedProposalCount: { $size: "$submittedProposalDocs" },
+                    },
+                },
+                {
+                    $lookup: {
+                        from: "categories",
+                        localField: "category",
+                        foreignField: "_id",
+                        as: "categoryDoc",
+                    },
+                },
+                {
+                    $addFields: {
+                        resolvedCategoryName: {
+                            $ifNull: [
+                                { $arrayElemAt: ["$categoryDoc.name", 0] },
+                                "General",
+                            ],
+                        },
+                    },
+                },
+                {
+                    $facet: {
+                        awaitingSelectionCount: [
+                            { $match: { submittedProposalCount: { $gt: 0 } } },
+                            { $count: "count" },
+                        ],
+                        zeroProposalExpiredCount: [
+                            { $match: { submittedProposalCount: 0 } },
+                            { $count: "count" },
+                        ],
+                        awaitingSelectionItems: [
+                            { $match: { submittedProposalCount: { $gt: 0 } } },
+                            { $sort: { proposalDeadlineAt: 1, _id: 1 } },
+                            { $limit: 6 },
+                            {
+                                $project: {
+                                    _id: 0,
+                                    issueId: { $toString: "$_id" },
+                                    title: 1,
+                                    categoryName: "$resolvedCategoryName",
+                                    submittedProposalCount: 1,
+                                    proposalDeadlineAt: 1,
+                                },
+                            },
+                        ],
+                        noProposalItems: [
+                            { $match: { submittedProposalCount: 0 } },
+                            { $sort: { proposalDeadlineAt: 1, _id: 1 } },
+                            { $limit: 6 },
+                            {
+                                $project: {
+                                    _id: 0,
+                                    issueId: { $toString: "$_id" },
+                                    title: 1,
+                                    categoryName: "$resolvedCategoryName",
+                                    submittedProposalCount: 1,
+                                    proposalDeadlineAt: 1,
+                                },
+                            },
+                        ],
+                    },
+                },
+            ]),
+            IssueModel.countDocuments({
+                status: IssueStatus.PERMISSION_PENDING,
+                "permissionReview.status": "PENDING",
+                "permissionReview.document.url": { $exists: true, $type: "string", $ne: "" },
+            }),
+            IssueModel.countDocuments(readyBase),
+            IssueModel.find(readyBase)
+                .sort({ "executionDetails.expectedStartDateSubmittedAt": -1, goalReachedAt: -1, updatedAt: -1 })
+                .limit(5)
+                .populate("category", "name"),
+            IssueModel.countDocuments({
+                status: { $in: [IssueStatus.PLANNED, IssueStatus.ONGOING] },
+                "executionDetails.completionStatus": "PENDING",
+                selectedProposalId: { $exists: true, $ne: null },
+            }),
+            IssueModel.countDocuments({
+                ...awaitingBase,
+                "executionDetails.executionStatus": ExecutionStatus.POSTPONEMENT_REQUESTED,
+            }),
+            IssueModel.countDocuments({
+                status: { $in: [IssueStatus.PLANNED, IssueStatus.ONGOING] },
+                $or: [
+                    {
+                        "executionDetails.completionStatus": "PENDING",
+                        selectedProposalId: { $exists: true, $ne: null },
+                    },
+                    {
+                        ...awaitingBase,
+                        "executionDetails.executionStatus": ExecutionStatus.POSTPONEMENT_REQUESTED,
+                    },
+                ],
+            }),
+            IssueModel.aggregate<{ _id: string; count: number }>([
+                { $match: awaitingBase },
+                {
+                    $addFields: {
+                        effectiveExecStatus: {
+                            $cond: [
+                                { $ifNull: ["$executionDetails.executionStatus", false] },
+                                "$executionDetails.executionStatus",
+                                {
+                                    $cond: [
+                                        {
+                                            $or: [
+                                                { $ifNull: ["$executionDetails.actualStartedAt", false] },
+                                                { $in: ["$executionDetails.completionStatus", ["PENDING", "APPROVED"]] },
+                                            ],
+                                        },
+                                        ExecutionStatus.ONGOING,
+                                        ExecutionStatus.UPCOMING,
+                                    ],
+                                },
+                            ],
+                        },
+                    },
+                },
+                { $group: { _id: "$effectiveExecStatus", count: { $sum: 1 } } },
+            ]),
+            IssueModel.find({
+                ...awaitingBase,
+                "executionDetails.executionStatus": ExecutionStatus.POSTPONEMENT_REQUESTED,
+            })
+                .sort({ "executionDetails.activePostponementRequest.requestedAt": 1, updatedAt: 1 })
+                .limit(5)
+                .populate("category", "name"),
+            IssueModel.find({
+                status: { $in: [IssueStatus.PLANNED, IssueStatus.ONGOING] },
+                "executionDetails.completionStatus": "PENDING",
+                selectedProposalId: { $exists: true, $ne: null },
+            })
+                .sort({ "executionDetails.completionSubmittedAt": 1, updatedAt: 1 })
+                .limit(5)
+                .populate("category", "name"),
+            IssueModel.countDocuments({
+                status: IssueStatus.PLANNED,
+                "fundingSnapshot.fundingType": ProposalFundingType.NGO_OWN_FUNDING,
+            }),
+            IssueModel.find({
+                status: IssueStatus.PLANNED,
+                "fundingSnapshot.fundingType": ProposalFundingType.NGO_OWN_FUNDING,
+            })
+                .sort({ permissionApprovedAt: -1, updatedAt: -1 })
+                .limit(5)
+                .populate("category", "name"),
+            IssueModel.find({
+                ...awaitingBase,
+                "executionDetails.executionStatus": ExecutionStatus.DELAYED,
+            })
+                .sort({ "executionDetails.delayedDetectedAt": 1, updatedAt: -1 })
+                .limit(10)
+                .populate("category", "name"),
+            IssueModel.countDocuments({
+                ...awaitingBase,
+                "executionDetails.executionStatus": ExecutionStatus.DELAYED,
+            }),
+            IssueModel.find({
+                ...awaitingBase,
+                $or: [
+                    { "executionDetails.activeSchedule.scheduledStartAt": { $exists: false } },
+                    { "executionDetails.activeSchedule.scheduledStartAt": null },
+                ],
+            })
+                .sort({ "fundingSnapshot.operationalSupportReleasedAt": -1, updatedAt: -1 })
+                .limit(10)
+                .populate("category", "name"),
+            IssueModel.countDocuments({
+                ...awaitingBase,
+                $or: [
+                    { "executionDetails.activeSchedule.scheduledStartAt": { $exists: false } },
+                    { "executionDetails.activeSchedule.scheduledStartAt": null },
+                ],
+            }),
+            IssueModel.find({
+                "fundingSnapshot.fundingType": ProposalFundingType.COMMUNITY_FUNDING,
+                status: {
+                    $in: [
+                        IssueStatus.PLANNED,
+                        IssueStatus.ONGOING,
+                        IssueStatus.COMPLETED,
+                        IssueStatus.RESOLVED,
+                    ],
+                },
+            })
+                .select("title status fundingSnapshot executionDetails.executionStatus executionDetails.completionStatus")
+                .lean(),
+            ProviderWalletModel.find({})
+                .select("providerUserId balancePaise totalCreditedPaise")
+                .populate("providerUserId", "fullName providerProfile.identity.providerName")
+                .lean(),
+            ProviderWalletTransactionModel.aggregate<{
+                _id: Types.ObjectId;
+                credits: number;
+            }>([
+                { $match: { status: "COMPLETED", direction: "CREDIT" } },
+                { $group: { _id: "$providerUserId", credits: { $sum: "$amountPaise" } } },
+            ]),
+            UserModel.countDocuments({
+                "providerProfile.status.applicationStatus": ApplicationStatus.UNDER_REVIEW,
+            }),
+            IssueModel.countDocuments({
+                status: { $in: [IssueStatus.RESOLVED, IssueStatus.COMPLETED] },
+            }),
+            IssueModel.find({})
+                .sort({ updatedAt: -1 })
+                .limit(15)
+                .select(
+                    "title status visibility createdAt proposalOpenedAt proposalSelectedAt permissionApprovedAt goalReachedAt resolvedAt permissionReview.status permissionReview.submittedAt permissionReview.reviewedAt executionDetails.actualStartedAt executionDetails.completionStatus executionDetails.completionSubmittedAt executionDetails.completionReviewedAt executionDetails.activePostponementRequest.status executionDetails.activePostponementRequest.requestedAt executionDetails.activePostponementRequest.reviewedAt"
+                )
+                .lean(),
+            ProviderWalletTransactionModel.find({ status: "COMPLETED" })
+                .sort({ createdAt: -1 })
+                .limit(12)
+                .populate("issueId", "title")
+                .lean(),
+            UserModel.find({
+                "providerProfile.status.submittedAt": { $exists: true },
+            })
+                .sort({
+                    "providerProfile.status.reviewedAt": -1,
+                    "providerProfile.status.submittedAt": -1,
+                })
+                .limit(10)
+                .select("fullName providerProfile.identity.providerName providerProfile.status")
+                .lean(),
+            UserModel.find({ roles: Role.ADMIN }).select("_id").lean(),
+        ]);
+
+        const inWindowLimit = Math.max(0, 8 - eligibleDocs.length);
+        const inWindowDocs =
+            inWindowLimit > 0
+                ? await IssueModel.find({
+                    status: IssueStatus.REPORTED,
+                    createdAt: { $gt: threshold },
+                })
+                    .populate("category", "name")
+                    .populate("createdBy", "fullName email")
+                    .sort({ createdAt: 1, _id: 1 })
+                    .limit(inWindowLimit)
+                : [];
+
+        const mapReportedDoc = (doc: IssueDocument): AdminDashboardRawReportedItem => {
+            const categoryPop = doc.category as unknown as
+                | { _id?: Types.ObjectId; name?: string }
+                | Types.ObjectId;
+            const creatorPop = doc.createdBy as unknown as
+                | { _id?: Types.ObjectId; fullName?: string; email?: string }
+                | Types.ObjectId;
+            return {
+                issue: IssueMapper.toEntity(doc),
+                categoryName:
+                    categoryPop && typeof categoryPop === "object" && "name" in categoryPop && categoryPop.name
+                        ? categoryPop.name
+                        : "Uncategorized",
+                reporterName:
+                    creatorPop && typeof creatorPop === "object" && "fullName" in creatorPop && creatorPop.fullName
+                        ? creatorPop.fullName
+                        : "Citizen Reporter",
+                reporterEmail:
+                    creatorPop && typeof creatorPop === "object" && "email" in creatorPop
+                        ? creatorPop.email
+                        : undefined,
+            };
+        };
+
+        const recentReportedItems: AdminDashboardRawReportedItem[] = [
+            ...eligibleDocs.map(mapReportedDoc),
+            ...inWindowDocs.map(mapReportedDoc),
+        ];
+
+        const [
+            readyForOperationalReleaseItems,
+            postponementRequests,
+            awaitingCompletionReviews,
+            ngoOwnFundedPlannedItems,
+        ] = await Promise.all([
+            this._hydrateAdminReleaseIssues(readyReleaseDocs),
+            this._hydrateAdminReleaseIssues(postponementDocs),
+            this._hydrateAdminReleaseIssues(awaitingCompletionDocs),
+            this._hydrateAdminReleaseIssues(ngoOwnFundedDocs),
+        ]);
+
+        // Batch check release exceptions across community-funded planned/resolved issues
+        const releaseCandidateIds = communityReleaseCandidates.map((c) => c._id);
+        const releaseTxAgg =
+            releaseCandidateIds.length > 0
+                ? await ProviderWalletTransactionModel.aggregate<{
+                    _id: { issueId: Types.ObjectId; type: "OPERATIONAL_SUPPORT" | "COMPLETION_RELEASE" };
+                    totalPaise: number;
+                }>([
+                    {
+                        $match: {
+                            issueId: { $in: releaseCandidateIds },
+                            status: "COMPLETED",
+                            direction: "CREDIT",
+                        },
+                    },
+                    {
+                        $group: {
+                            _id: { issueId: "$issueId", type: "$type" },
+                            totalPaise: { $sum: "$amountPaise" },
+                        },
+                    },
+                ])
+                : [];
+
+        const txByIssue = new Map<string, { opPaise: number; compPaise: number }>();
+        for (const row of releaseTxAgg) {
+            const iid = row._id.issueId.toString();
+            const curr = txByIssue.get(iid) ?? { opPaise: 0, compPaise: 0 };
+            if (row._id.type === "OPERATIONAL_SUPPORT") {
+                curr.opPaise += toSafeIntPaise(row.totalPaise);
+            } else if (row._id.type === "COMPLETION_RELEASE") {
+                curr.compPaise += toSafeIntPaise(row.totalPaise);
+            }
+            txByIssue.set(iid, curr);
+        }
+
+        const releaseExceptionItems: AdminDashboardRawReleaseExceptionItem[] = [];
+        let missingOperationalReleaseCount = 0;
+        let missingCompletionReleaseCount = 0;
+
+        for (const candidate of communityReleaseCandidates) {
+            const iid = candidate._id.toString();
+            const txTotals = txByIssue.get(iid) ?? { opPaise: 0, compPaise: 0 };
+            const state = computeProjectReleaseState({
+                status: candidate.status,
+                fundingSnapshot: candidate.fundingSnapshot as unknown as Issue["fundingSnapshot"],
+                completionStatus: candidate.executionDetails?.completionStatus,
+                completedOperationalPaise: txTotals.opPaise,
+                completedCompletionPaise: txTotals.compPaise,
+            });
+            const missingOp = state.operationalStage === "ANOMALY_MISSING_CREDIT";
+            const missingComp = state.completionStage === "ANOMALY_MISSING_CREDIT";
+            if (missingOp) missingOperationalReleaseCount += 1;
+            if (missingComp) missingCompletionReleaseCount += 1;
+            if (missingOp || missingComp) {
+                releaseExceptionItems.push({
+                    issueId: iid,
+                    title: candidate.title,
+                    status: candidate.status,
+                    executionStatus: candidate.executionDetails?.executionStatus,
+                    missingOperationalRelease: missingOp,
+                    missingCompletionRelease: missingComp,
+                });
+            }
+        }
+
+        // Batch wallet reconciliation check
+        const creditMap = new Map<string, number>();
+        for (const row of walletTxAgg) {
+            creditMap.set(row._id.toString(), toSafeIntPaise(row.credits));
+        }
+
+        const walletDiscrepancyItems: AdminDashboardRawWalletDiscrepancyItem[] = [];
+        for (const w of walletDocs) {
+            const pop = w.providerUserId as unknown as
+                | {
+                    _id?: Types.ObjectId;
+                    fullName?: string;
+                    providerProfile?: { identity?: { providerName?: string } };
+                }
+                | Types.ObjectId;
+            const pid =
+                pop && typeof pop === "object" && "_id" in pop && pop._id
+                    ? pop._id.toString()
+                    : String(w.providerUserId);
+            const providerName =
+                pop && typeof pop === "object" && "fullName" in pop
+                    ? pop.providerProfile?.identity?.providerName || pop.fullName || "Service Provider"
+                    : "Service Provider";
+
+            const report = reconcileProviderWallet({
+                storedBalancePaise: w.balancePaise,
+                storedTotalCreditedPaise: w.totalCreditedPaise,
+                completedCreditsPaise: creditMap.get(pid) ?? 0,
+                completedDebitsPaise: 0,
+            });
+            if (!report.isReconciled) {
+                walletDiscrepancyItems.push({
+                    providerUserId: pid,
+                    providerName,
+                    discrepancyPaise: report.discrepancyPaise,
+                    warnings: report.warnings,
+                });
+            }
+        }
+
+        // Admin notifications across platform admins
+        const adminIds = adminUserDocs.map((a) => a._id);
+        const adminNotificationDocs =
+            adminIds.length > 0
+                ? await NotificationModel.find({ recipientId: { $in: adminIds } })
+                    .sort({ createdAt: -1 })
+                    .limit(20)
+                    .lean()
+                : [];
+
+        const execMap = new Map(executionBucketAgg.map((b) => [b._id, b.count]));
+        const closedFacet = closedWindowFacetResult[0];
+
+        return {
+            awaitingVerificationEligibleCount,
+            awaitingVerificationInWindowCount,
+            recentReportedItems,
+            closedWindowsAwaitingSelectionCount: closedFacet?.awaitingSelectionCount?.[0]?.count ?? 0,
+            closedWindowsZeroProposalsCount: closedFacet?.zeroProposalExpiredCount?.[0]?.count ?? 0,
+            closedWindowsAwaitingSelection: closedFacet?.awaitingSelectionItems ?? [],
+            closedWindowsNoProposals: closedFacet?.noProposalItems ?? [],
+            nocReviewsPendingCount,
+            readyForOperationalReleaseCount,
+            readyForOperationalReleaseItems,
+            completionAndPostponementUniqueCount,
+            completionPendingCount,
+            postponementPendingCount,
+            executionStatusCounts: {
+                upcomingCount: execMap.get(ExecutionStatus.UPCOMING) ?? 0,
+                rescheduledCount: execMap.get(ExecutionStatus.RESCHEDULED) ?? 0,
+                postponedCount: execMap.get(ExecutionStatus.POSTPONED) ?? 0,
+                ongoingCount: execMap.get(ExecutionStatus.ONGOING) ?? 0,
+                delayedCount: execMap.get(ExecutionStatus.DELAYED) ?? 0,
+            },
+            postponementRequests,
+            awaitingCompletionReviews,
+            ngoOwnFundedPlannedCount,
+            ngoOwnFundedPlannedItems,
+            delayedItems: delayedDocs.map(IssueMapper.toEntity),
+            delayedCount,
+            missingScheduleItems: missingScheduleDocs.map(IssueMapper.toEntity),
+            missingScheduleCount,
+            releaseExceptionItems,
+            missingOperationalReleaseCount,
+            missingCompletionReleaseCount,
+            walletDiscrepancyItems,
+            pendingProviderApplicationsCount,
+            resolvedProjectsCount,
+            activityRecords: {
+                issues: recentIssueDocs.map((doc) => ({
+                    id: doc._id.toString(),
+                    title: doc.title,
+                    status: doc.status,
+                    visibility: doc.visibility,
+                    createdAt: doc.createdAt,
+                    proposalOpenedAt: doc.proposalOpenedAt,
+                    proposalSelectedAt: doc.proposalSelectedAt,
+                    permissionApprovedAt: doc.permissionApprovedAt,
+                    goalReachedAt: doc.goalReachedAt,
+                    resolvedAt: doc.resolvedAt,
+                    permissionReviewStatus: doc.permissionReview?.status,
+                    permissionSubmittedAt: doc.permissionReview?.submittedAt,
+                    permissionReviewedAt: doc.permissionReview?.reviewedAt,
+                    actualStartedAt: doc.executionDetails?.actualStartedAt,
+                    completionStatus: doc.executionDetails?.completionStatus,
+                    completionSubmittedAt: doc.executionDetails?.completionSubmittedAt,
+                    completionReviewedAt: doc.executionDetails?.completionReviewedAt,
+                    postponementRequestStatus: doc.executionDetails?.activePostponementRequest?.status,
+                    postponementRequestedAt: doc.executionDetails?.activePostponementRequest?.requestedAt,
+                    postponementReviewedAt: doc.executionDetails?.activePostponementRequest?.reviewedAt,
+                })),
+                walletTransactions: recentWalletTxs.map((tx) => {
+                    const issuePop = tx.issueId as unknown as
+                        | { _id?: Types.ObjectId; title?: string }
+                        | Types.ObjectId;
+                    const iid =
+                        issuePop && typeof issuePop === "object" && "_id" in issuePop && issuePop._id
+                            ? issuePop._id.toString()
+                            : String(tx.issueId);
+                    const ititle =
+                        issuePop && typeof issuePop === "object" && "title" in issuePop && issuePop.title
+                            ? issuePop.title
+                            : "Civic Project";
+                    return {
+                        id: tx._id.toString(),
+                        issueId: iid,
+                        issueTitle: ititle,
+                        type: tx.type,
+                        amountPaise: tx.amountPaise,
+                        createdAt: tx.createdAt,
+                    };
+                }),
+                providerApplications: recentApplicationDocs.map((u) => ({
+                    userId: u._id.toString(),
+                    displayName: u.providerProfile?.identity?.providerName || u.fullName,
+                    applicationStatus:
+                        u.providerProfile?.status?.applicationStatus ?? ApplicationStatus.UNDER_REVIEW,
+                    submittedAt: u.providerProfile?.status?.submittedAt,
+                    reviewedAt: u.providerProfile?.status?.reviewedAt,
+                })),
+                adminNotifications: adminNotificationDocs.map((n) => ({
+                    id: n._id.toString(),
+                    type: n.type as NotificationType,
+                    title: n.title,
+                    message: n.message,
+                    issueId: n.issueId?.toString(),
+                    proposalId: n.proposalId?.toString(),
+                    createdAt: n.createdAt,
+                })),
+            },
+        };
     }
 }

@@ -18,6 +18,7 @@ import {
 } from "../services/notificationService";
 import { useAuthStore } from "../../../store/authStore";
 import type { NotificationItem } from "../types/notificationTypes";
+import { getNotificationDestination as resolveNotificationDestination } from "../utils/notificationRouting";
 
 export const NotificationBell: React.FC = () => {
   const navigate = useNavigate();
@@ -125,88 +126,12 @@ export const NotificationBell: React.FC = () => {
     }
   };
 
-  const getNotificationDestination = (
-    item: NotificationItem
-  ): { to: string; label: string } | null => {
-    if (
-      item.type === "EXPECTED_START_DATE_SUBMITTED" &&
-      (isAdmin || isAdminContext)
-    ) {
-      return {
-        to: item.issueId
-          ? `/admin/provider-releases?tab=ready&issueId=${item.issueId}`
-          : "/admin/provider-releases",
-        label: "View Provider Releases",
-      };
-    }
-
-    if (
-      item.type === "COMPLETION_PROOF_SUBMITTED" &&
-      (isAdmin || isAdminContext) &&
-      item.issueId
-    ) {
-      return {
-        to: `/admin/issues/${item.issueId}`,
-        label: "Review Completion Proof",
-      };
-    }
-
-    if (item.type === "OPERATIONAL_SUPPORT_RELEASED" && isProviderContext) {
-      return {
-        to: "/provider/wallet",
-        label: "View Wallet",
-      };
-    }
-
-    if (item.type === "GOAL_REACHED" && isProviderContext) {
-      return {
-        to: item.issueId
-          ? `/provider/goal-reached?issueId=${item.issueId}`
-          : "/provider/goal-reached",
-        label: "View Goal Reached",
-      };
-    }
-
-    if (
-      (item.type === "WORK_POSTPONEMENT_REQUESTED" ||
-        item.type === "WORK_DELAYED" ||
-        item.type === "WORK_RESCHEDULED" ||
-        item.type === "WORK_STARTED") &&
-      (isAdmin || isAdminContext)
-    ) {
-      return {
-        to: item.issueId
-          ? `/admin/provider-releases?tab=awaiting&issueId=${item.issueId}`
-          : "/admin/provider-releases?tab=awaiting",
-        label: "View Awaiting Completion",
-      };
-    }
-
-    if (
-      (item.type === "WORK_POSTPONEMENT_APPROVED" ||
-        item.type === "WORK_POSTPONEMENT_REJECTED" ||
-        item.type === "WORK_DELAYED" ||
-        item.type === "COMPLETION_PROOF_REJECTED" ||
-        item.type === "ISSUE_RESOLVED") &&
-      isProviderContext
-    ) {
-      return {
-        to: item.issueId
-          ? `/provider/issues/${item.issueId}`
-          : "/provider/assigned-work",
-        label: "View Execution",
-      };
-    }
-
-    if (item.issueId) {
-      return {
-        to: `/issues/${item.issueId}`,
-        label: "View Issue",
-      };
-    }
-
-    return null;
-  };
+  const getNotificationDestination = (item: NotificationItem) =>
+    resolveNotificationDestination(item, {
+      isAdmin,
+      isAdminContext,
+      isProviderContext,
+    });
 
   const handleNotificationClick = (
     item: NotificationItem,

@@ -9,6 +9,7 @@ import { refreshUploadedFileUrls } from "../../services/refreshUploadedFileUrls.
 import ApiError from "../../../shared/utils/apiError.ts";
 import { HttpStatusCode } from "../../../shared/enums/HttpStatusCode.ts";
 import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
+import { IssueVisibility } from "../../../domain/enums/IssueVisibility.ts";
 import { ProposalStatus } from "../../../domain/enums/ProposalStatus.ts";
 
 export class GetProviderIssueDetailsUseCase implements IGetProviderIssueDetailsUseCase {
@@ -22,6 +23,13 @@ export class GetProviderIssueDetailsUseCase implements IGetProviderIssueDetailsU
         const issue = await this._issueRepository.findById(issueId);
         if (!issue) {
             throw new ApiError(HttpStatusCode.NOT_FOUND, "Issue not found");
+        }
+
+        if (issue.visibility === IssueVisibility.PRIVATE && issue.status === IssueStatus.REPORTED) {
+            throw new ApiError(
+                HttpStatusCode.FORBIDDEN,
+                "Service providers cannot access unverified private issues"
+            );
         }
 
         if (issue.status === IssueStatus.REJECTED) {
@@ -44,6 +52,22 @@ export class GetProviderIssueDetailsUseCase implements IGetProviderIssueDetailsU
             selectedProposal.status === ProposalStatus.SELECTED &&
             selectedProposal.providerId === providerId
         );
+
+        const hasNonWithdrawnProposal = Boolean(
+            existingProposal && existingProposal.status !== ProposalStatus.WITHDRAWN
+        );
+
+        if (
+            issue.visibility === IssueVisibility.PRIVATE &&
+            issue.status !== IssueStatus.VERIFIED &&
+            !isSelectedProvider &&
+            !hasNonWithdrawnProposal
+        ) {
+            throw new ApiError(
+                HttpStatusCode.FORBIDDEN,
+                "You do not have permission to view this private issue"
+            );
+        }
 
         const response = IssueAppMapper.toResponse(issue, {
             includeRejectionReason: false,

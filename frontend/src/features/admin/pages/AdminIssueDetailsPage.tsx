@@ -234,7 +234,8 @@ export const AdminIssueDetailsPage: React.FC = () => {
     );
   }
 
-  const canModerate = issue.status === "REPORTED";
+  const inInteractionWindow = issue.status === "REPORTED" && issue.isReviewEligible === false;
+  const canModerate = issue.status === "REPORTED" && !inInteractionWindow;
   const completionProofs = issue.executionDetails?.completionProofs ?? [];
   const completionStatus = issue.executionDetails?.completionStatus;
   const showCompletionPanel =
@@ -300,6 +301,27 @@ export const AdminIssueDetailsPage: React.FC = () => {
       )}
 
       {/* Admin Review Action Banner */}
+      {inInteractionWindow && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <p className="text-sm font-semibold text-amber-900">
+                In Interaction Window — Read-Only View
+              </p>
+              <p className="mt-1 text-xs text-amber-800">
+                Approve and reject actions remain disabled until the community interaction window closes
+                {issue.reviewEligibleAt
+                  ? ` (${formatScheduledDateTime(issue.reviewEligibleAt)})`
+                  : ""}.
+              </p>
+            </div>
+            <span className="inline-flex w-fit items-center rounded-full border border-amber-300 bg-white px-3 py-1 text-xs font-semibold text-amber-800">
+              In Interaction Window
+            </span>
+          </div>
+        </div>
+      )}
+
       {canModerate && (
         <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-5 shadow-xs">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">

@@ -1,4 +1,5 @@
 import express from "express";
+import { env, resolveTrustProxySetting } from "./infrastructure/config/env.ts";
 
 import authRoutes from "./presentation/routes/authRoutes.ts";
 
@@ -28,6 +29,11 @@ import cors from "cors";
 
 const app = express();
 
+const trustProxySetting = resolveTrustProxySetting(env.TRUST_PROXY);
+if (trustProxySetting !== undefined) {
+  app.set("trust proxy", trustProxySetting);
+}
+
 // Stripe Webhook: Must be mounted BEFORE express.json() to preserve raw Buffer body for signature verification
 app.post(
   `${ApiEndpoints.DONATIONS.BASE}${ApiEndpoints.DONATIONS.WEBHOOK}`,
@@ -39,7 +45,7 @@ app.use(express.json());
 
 app.use(cookieParser());
 
-app.use(cors({ origin: "http://localhost:5173", credentials: true }));
+app.use(cors({ origin: env.CLIENT_URL, credentials: true }));
 
 app.use(ApiEndpoints.AUTH.BASE, authRoutes);
 

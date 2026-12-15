@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   FileText,
   ExternalLink,
@@ -27,16 +27,33 @@ import {
 
 const PAGE_SIZE = 10;
 
+type NocReviewStatusFilter = "PENDING" | "APPROVED" | "REJECTED" | "ALL";
+const VALID_NOC_REVIEW_STATUSES = new Set<NocReviewStatusFilter>([
+  "PENDING",
+  "APPROVED",
+  "REJECTED",
+  "ALL",
+]);
+
+function parseNocReviewStatus(raw: string | null): NocReviewStatusFilter {
+  const upper = raw?.trim().toUpperCase();
+  if (upper && VALID_NOC_REVIEW_STATUSES.has(upper as NocReviewStatusFilter)) {
+    return upper as NocReviewStatusFilter;
+  }
+  return "PENDING";
+}
+
 export const AdminNocManagementPage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState<AdminNocItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [reviewStatus, setReviewStatus] = useState<
-    "PENDING" | "APPROVED" | "REJECTED" | "ALL"
-  >("PENDING");
+  const [reviewStatus, setReviewStatus] = useState<NocReviewStatusFilter>(() =>
+    parseNocReviewStatus(searchParams.get("reviewStatus"))
+  );
   const [visibility, setVisibility] = useState<"ALL" | "PUBLIC" | "PRIVATE">(
     "ALL"
   );
@@ -56,6 +73,24 @@ export const AdminNocManagementPage: React.FC = () => {
 
   const abortRef = useRef<AbortController | null>(null);
   const seqRef = useRef(0);
+
+  useEffect(() => {
+    const parsed = parseNocReviewStatus(searchParams.get("reviewStatus"));
+    setReviewStatus((prev) => {
+      if (prev === parsed) return prev;
+      setPage(1);
+      return parsed;
+    });
+  }, [searchParams]);
+
+  const handleReviewStatusChange = (val: string) => {
+    const parsed = parseNocReviewStatus(val);
+    setReviewStatus(parsed);
+    setPage(1);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set("reviewStatus", parsed);
+    setSearchParams(nextParams);
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -180,12 +215,7 @@ export const AdminNocManagementPage: React.FC = () => {
         />
         <AdminFilterSelect
           value={reviewStatus}
-          onChange={(val) => {
-            setReviewStatus(
-              val as "PENDING" | "APPROVED" | "REJECTED" | "ALL"
-            );
-            setPage(1);
-          }}
+          onChange={handleReviewStatusChange}
           options={[
             { label: "Pending Review", value: "PENDING" },
             { label: "Approved", value: "APPROVED" },

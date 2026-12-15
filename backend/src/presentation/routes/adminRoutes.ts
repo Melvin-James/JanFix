@@ -77,6 +77,7 @@ import { GetProposalAISummaryUseCase } from "../../application/use-cases/admin/G
 import { ProposalSelectionRepository } from "../../infrastructure/repositories/ProposalSelectionRepository.ts";
 import { NotificationRepository } from "../../infrastructure/repositories/NotificationRepository.ts";
 import { SelectProposalUseCase } from "../../application/use-cases/admin/SelectProposalUseCase.ts";
+import { GetAdminDashboardUseCase } from "../../application/use-cases/admin/GetAdminDashboardUseCase.ts";
 import { IssueExecutionController } from "../controllers/issue/IssueExecutionController.ts";
 import { AdminFundsController } from "../controllers/admin/AdminFundsController.ts";
 import { AdminRevenueController } from "../controllers/admin/AdminRevenueController.ts";
@@ -218,6 +219,11 @@ const selectProposalUseCase = new SelectProposalUseCase(
   notificationRepository,
 );
 
+const getAdminDashboardUseCase = new GetAdminDashboardUseCase(
+  issueRepository,
+  storageService,
+);
+
 const adminController = new AdminController(
   getProviderApplicationsUseCase,
 
@@ -256,6 +262,14 @@ const adminController = new AdminController(
   getIssueProposalsRecommendationUseCase,
   getProposalAISummaryUseCase,
   selectProposalUseCase,
+  getAdminDashboardUseCase,
+);
+
+router.get(
+  ApiEndpoints.ADMIN.DASHBOARD,
+  authenticate,
+  authorizeRoles(Role.ADMIN),
+  adminController.getDashboard,
 );
 
 router.get(

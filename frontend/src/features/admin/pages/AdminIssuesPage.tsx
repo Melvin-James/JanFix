@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Eye,
   Lock,
@@ -35,8 +35,31 @@ import type { AdminIssueListItem } from "../types/AdminIssue";
 import type { Category } from "../types/Category";
 import { formatRelativeTime } from "../../../utils/date";
 
+type AdminIssuesStatusFilter = "ALL" | "REPORTED" | "IN_WINDOW" | "VERIFIED" | "REJECTED";
+
+const VALID_ISSUE_STATUS_FILTERS = new Set<AdminIssuesStatusFilter>([
+  "ALL",
+  "REPORTED",
+  "IN_WINDOW",
+  "VERIFIED",
+  "REJECTED",
+]);
+
+function parseIssueStatusParams(params: URLSearchParams): AdminIssuesStatusFilter {
+  const eligibility = params.get("eligibility")?.trim().toUpperCase();
+  const rawStatus = params.get("status")?.trim().toUpperCase();
+  if (eligibility === "IN_WINDOW" || rawStatus === "IN_WINDOW") {
+    return "IN_WINDOW";
+  }
+  if (rawStatus && VALID_ISSUE_STATUS_FILTERS.has(rawStatus as AdminIssuesStatusFilter)) {
+    return rawStatus as AdminIssuesStatusFilter;
+  }
+  return "ALL";
+}
+
 export function AdminIssuesPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [issues, setIssues] = useState<AdminIssueListItem[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -47,7 +70,9 @@ export function AdminIssuesPage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
-  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [statusFilter, setStatusFilter] = useState<AdminIssuesStatusFilter>(() =>
+    parseIssueStatusParams(searchParams)
+  );
   const [visibilityFilter, setVisibilityFilter] = useState("ALL");
 
   const [currentPage, setCurrentPage] = useState(1);
@@ -79,6 +104,32 @@ export function AdminIssuesPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [actionSuccess, setActionSuccess] = useState("");
   const [actionError, setActionError] = useState("");
+
+  // Sync status filter when navigating via browser history or deep links
+  useEffect(() => {
+    const nextStatus = parseIssueStatusParams(searchParams);
+    setStatusFilter((prev) => {
+      if (prev === nextStatus) return prev;
+      setCurrentPage(1);
+      return nextStatus;
+    });
+  }, [searchParams]);
+
+  const handleStatusFilterChange = (value: string) => {
+    const normalized = VALID_ISSUE_STATUS_FILTERS.has(value as AdminIssuesStatusFilter)
+      ? (value as AdminIssuesStatusFilter)
+      : "ALL";
+    setStatusFilter(normalized);
+    setCurrentPage(1);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("eligibility");
+    if (normalized === "ALL") {
+      nextParams.delete("status");
+    } else {
+      nextParams.set("status", normalized);
+    }
+    setSearchParams(nextParams);
+  };
 
   // Debounce search input
   useEffect(() => {
@@ -257,8 +308,9 @@ export function AdminIssuesPage() {
   ];
 
   const statusOptions = [
-    { value: "ALL", label: "All Review Statuses" },
-    { value: "REPORTED", label: "Reported" },
+    { value: "ALL", label: "Review-Eligible Pending" },
+    { value: "REPORTED", label: "Reported (Eligible)" },
+    { value: "IN_WINDOW", label: "Reported (In Window)" },
     { value: "VERIFIED", label: "Verified" },
     { value: "REJECTED", label: "Rejected" },
   ];
@@ -350,10 +402,7 @@ export function AdminIssuesPage() {
 
             <AdminFilterSelect
               value={statusFilter}
-              onChange={(value) => {
-                setStatusFilter(value);
-                setCurrentPage(1);
-              }}
+              onChange={handleStatusFilterChange}
               options={statusOptions}
             />
 
@@ -446,7 +495,14 @@ export function AdminIssuesPage() {
 
                 {/* Status */}
                 <td className="px-6 py-4">
-                  <StatusBadge status={issue.status} />
+                  <div className="flex flex-col items-start gap-1">
+                    <StatusBadge status={issue.status} />
+                    {issue.status === "REPORTED" && issue.isReviewEligible === false && (
+                      <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                        In Interaction Window
+                      </span>
+                    )}
+                  </div>
                 </td>
 
                 {/* Reported Date */}

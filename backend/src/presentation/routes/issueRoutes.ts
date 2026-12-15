@@ -96,17 +96,37 @@ const getFeedIssuesUseCase = new GetFeedIssuesUseCase(issueRepository, storageSe
 
 const issueVoteRepository = new IssueVoteRepository();
 
-const addIssueUpvoteUseCase = new AddIssueUpvoteUseCase(issueRepository, issueVoteRepository);
+const addIssueUpvoteUseCase = new AddIssueUpvoteUseCase(
+    issueRepository,
+    issueVoteRepository,
+    privateIssueAccessPolicy
+);
 
-const removeIssueUpvoteUseCase = new RemoveIssueUpvoteUseCase(issueRepository, issueVoteRepository);
+const removeIssueUpvoteUseCase = new RemoveIssueUpvoteUseCase(
+    issueRepository,
+    issueVoteRepository,
+    privateIssueAccessPolicy
+);
 
-const getIssueUpvoteStatusUseCase = new GetIssueUpvoteStatusUseCase(issueRepository, issueVoteRepository);
+const getIssueUpvoteStatusUseCase = new GetIssueUpvoteStatusUseCase(
+    issueRepository,
+    issueVoteRepository,
+    privateIssueAccessPolicy
+);
 
 const issueCommentRepository = new IssueCommentRepository();
 
-const createIssueCommentUseCase = new CreateIssueCommentUseCase(issueRepository, issueCommentRepository);
+const createIssueCommentUseCase = new CreateIssueCommentUseCase(
+    issueRepository,
+    issueCommentRepository,
+    privateIssueAccessPolicy
+);
 
-const getIssueCommentsUseCase = new GetIssueCommentsUseCase(issueRepository, issueCommentRepository);
+const getIssueCommentsUseCase = new GetIssueCommentsUseCase(
+    issueRepository,
+    issueCommentRepository,
+    privateIssueAccessPolicy
+);
 
 const communityActivityRegistrationRepository = new CommunityActivityRegistrationRepository();
 

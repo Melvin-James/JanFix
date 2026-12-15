@@ -530,5 +530,8 @@ issueSchema.index({
 });
 issueSchema.index({ "fundingSnapshot.fundingType": 1, status: 1, goalReachedAt: -1 });
 issueSchema.index({ "fundingSnapshot.fundingType": 1, "fundingSnapshot.selectedAt": -1 });
+issueSchema.index({ status: 1, "executionDetails.completionStatus": 1 });
+issueSchema.index({ status: 1, "permissionReview.status": 1 });
+issueSchema.index({ status: 1, category: 1, proposalWindowStatus: 1, proposalDeadlineAt: 1 });
 
 export const IssueModel = model<IssueDocument>("Issue", issueSchema);

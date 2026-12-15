@@ -1,36 +1,86 @@
+import { useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
-//   Activity,
-//   BarChart3,
+  AlertCircle,
+  ChevronDown,
+  ChevronRight,
   ClipboardCheck,
-  Wrench,
   FileText,
   HandCoins,
   LayoutDashboard,
-  Settings,
   SlidersHorizontal,
   Tags,
   TrendingUp,
+  UserCheck,
   Users,
-  AlertCircle,
+  Wrench,
+  type LucideIcon,
 } from "lucide-react";
 
-const navigation = [
-  { label: "Dashboard", icon: LayoutDashboard, to: "/admin" },
-  { label: "Provider Applications", icon: FileText, to:"/admin/provider-applications" },
-  { label: "Issues", icon: AlertCircle, to: "/admin/issues" },
-  { label: "NOC Management", icon: FileText, to: "/admin/noc-management" },
-  { label: "Proposals", icon: ClipboardCheck, to: "/admin/proposals" },
-  { label: "JanFix Funds", icon: HandCoins, to: "/admin/funds" },
-  { label: "Provider Releases", icon: HandCoins, to: "/admin/provider-releases" },
-  { label: "Platform Revenue", icon: TrendingUp, to: "/admin/platform-revenue" },
-  { label: "Fund Release Settings", icon: SlidersHorizontal, to: "/admin/fund-release-settings" },
-//   { label: "Activities", icon: Activity },
-  { label: "Users", icon: Users, to:"/admin/users" },
-  { label: "Service Providers", icon: Wrench, to:"/admin/service-providers" },
-//   { label: "Completion", icon: BarChart3 },
-  { label: "Category", icon: Tags, to:"/admin/categories" },
+interface NavItem {
+  label: string;
+  icon: LucideIcon;
+  to: string;
+  exact?: boolean;
+}
+
+interface NavGroup {
+  id: string;
+  label: string;
+  items: NavItem[];
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    id: "overview",
+    label: "Overview",
+    items: [{ label: "Dashboard", icon: LayoutDashboard, to: "/admin", exact: true }],
+  },
+  {
+    id: "operations",
+    label: "Operations",
+    items: [
+      { label: "Issues", icon: AlertCircle, to: "/admin/issues" },
+      { label: "Proposals", icon: ClipboardCheck, to: "/admin/proposals" },
+      { label: "NOC Management", icon: FileText, to: "/admin/noc-management" },
+    ],
+  },
+  {
+    id: "finance",
+    label: "Finance",
+    items: [
+      { label: "JanFix Funds", icon: HandCoins, to: "/admin/funds" },
+      { label: "Provider Releases", icon: HandCoins, to: "/admin/provider-releases" },
+      { label: "Platform Revenue", icon: TrendingUp, to: "/admin/platform-revenue" },
+      {
+        label: "Fund Release Settings",
+        icon: SlidersHorizontal,
+        to: "/admin/fund-release-settings",
+      },
+    ],
+  },
+  {
+    id: "directory-catalog",
+    label: "Directory & Catalog",
+    items: [
+      {
+        label: "Provider Applications",
+        icon: UserCheck,
+        to: "/admin/provider-applications",
+      },
+      { label: "Service Providers", icon: Wrench, to: "/admin/service-providers" },
+      { label: "Users", icon: Users, to: "/admin/users" },
+      { label: "Categories", icon: Tags, to: "/admin/categories" },
+    ],
+  },
 ];
+
+function isItemActive(pathname: string, item: NavItem): boolean {
+  if (item.exact) {
+    return pathname === item.to;
+  }
+  return pathname === item.to || pathname.startsWith(`${item.to}/`);
+}
 
 interface AdminSidebarProps {
   open: boolean;
@@ -39,6 +89,30 @@ interface AdminSidebarProps {
 
 export default function AdminSidebar({ open, onNavigate }: AdminSidebarProps) {
   const { pathname } = useLocation();
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
+    overview: true,
+    operations: true,
+    finance: true,
+    "directory-catalog": true,
+  });
+
+  useEffect(() => {
+    const activeGroup = NAV_GROUPS.find((group) =>
+      group.items.some((item) => isItemActive(pathname, item))
+    );
+    if (activeGroup) {
+      setExpandedGroups((prev) =>
+        prev[activeGroup.id] ? prev : { ...prev, [activeGroup.id]: true }
+      );
+    }
+  }, [pathname]);
+
+  const toggleGroup = (groupId: string) => {
+    setExpandedGroups((prev) => ({
+      ...prev,
+      [groupId]: !prev[groupId],
+    }));
+  };
 
   return (
     <>
@@ -55,54 +129,69 @@ export default function AdminSidebar({ open, onNavigate }: AdminSidebarProps) {
           open ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="flex h-16 items-center border-b border-slate-200 px-5">
+        <div className="flex h-16 shrink-0 items-center border-b border-slate-200 px-5">
           <div>
             <p className="text-xl font-bold text-slate-900">JanFix</p>
             <p className="text-[10px] text-slate-500">Admin Console</p>
           </div>
         </div>
-        <nav className="flex-1 space-y-1 p-3" aria-label="Admin navigation">
-          {navigation.map((item) => {
 
-            const Icon = item.icon;
+        <nav
+          className="flex-1 overflow-y-auto space-y-4 p-3"
+          aria-label="Admin navigation"
+        >
+          {NAV_GROUPS.map((group) => {
+            const isExpanded = expandedGroups[group.id] !== false;
+            const panelId = `admin-nav-group-${group.id}`;
 
-            const active = item.to ==="/admin" ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`);
+            return (
+              <div key={group.id} className="space-y-1">
+                <button
+                  type="button"
+                  aria-expanded={isExpanded}
+                  aria-controls={panelId}
+                  onClick={() => toggleGroup(group.id)}
+                  className="flex w-full items-center justify-between rounded-md px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 hover:bg-slate-200/60 hover:text-slate-700 cursor-pointer"
+                >
+                  <span>{group.label}</span>
+                  {isExpanded ? (
+                    <ChevronDown className="size-3.5 text-slate-400" />
+                  ) : (
+                    <ChevronRight className="size-3.5 text-slate-400" />
+                  )}
+                </button>
 
-            const classes = `flex h-10 items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors ${
-              active
-                ? "bg-blue-600 text-white"
-                : "text-slate-600 hover:bg-slate-200/70"
-            }`;
-            return item.to ? (
-              <NavLink key={item.label} to={item.to} onClick={onNavigate} className={classes}>
-                <Icon className="size-4" />
-                {item.label}
-              </NavLink>
-            ) : (
-              <button key={item.label} type="button" className={`w-full text-left ${classes}`}>
-                <Icon className="size-4" />
-                {item.label}
-              </button>
+                {isExpanded && (
+                  <div id={panelId} className="space-y-1">
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      const active = isItemActive(pathname, item);
+
+                      const classes = `flex h-9 items-center gap-2.5 rounded-md px-3 text-sm font-medium transition-colors ${
+                        active
+                          ? "bg-blue-600 text-white"
+                          : "text-slate-600 hover:bg-slate-200/70 hover:text-slate-900"
+                      }`;
+
+                      return (
+                        <NavLink
+                          key={item.to}
+                          to={item.to}
+                          end={Boolean(item.exact)}
+                          onClick={onNavigate}
+                          className={classes}
+                        >
+                          <Icon className="size-4 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </NavLink>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             );
           })}
         </nav>
-        <div className="border-t border-slate-200 p-3">
-          <button
-            type="button"
-            className="flex h-10 w-full items-center gap-3 rounded-md px-3 text-sm font-medium text-slate-600 hover:bg-slate-200/70"
-          >
-            <Settings className="size-4" /> Settings
-          </button>
-          {/* <div className="mt-2 flex items-center gap-3 rounded-md bg-white/70 p-3">
-            <div className="flex size-8 items-center justify-center rounded-full bg-blue-600 text-[10px] font-bold text-white">
-              AU
-            </div>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-semibold text-slate-900">Admin User</p>
-              <p className="text-[10px] text-slate-500">Super Admin</p>
-            </div>
-          </div> */}
-        </div>
       </aside>
     </>
   );

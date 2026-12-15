@@ -98,11 +98,47 @@ function CompletionProofStatusBadge({
   );
 }
 
+type CompletionFilterValue = "ALL" | "PENDING" | "REJECTED" | "NOT_SUBMITTED";
+
+const VALID_COMPLETION_FILTERS = new Set<CompletionFilterValue>([
+  "ALL",
+  "PENDING",
+  "REJECTED",
+  "NOT_SUBMITTED",
+]);
+
+const VALID_EXECUTION_FILTERS = new Set<ExecutionFilterValue>([
+  "ALL",
+  "UPCOMING",
+  "POSTPONEMENT_REQUESTED",
+  "POSTPONED",
+  "RESCHEDULED",
+  "ONGOING",
+  "DELAYED",
+  "MISSING_SCHEDULE",
+]);
+
+function parseCompletionFilterParam(raw: string | null): CompletionFilterValue {
+  const upper = raw?.trim().toUpperCase();
+  if (upper && VALID_COMPLETION_FILTERS.has(upper as CompletionFilterValue)) {
+    return upper as CompletionFilterValue;
+  }
+  return "ALL";
+}
+
+function parseExecutionFilterParam(raw: string | null): ExecutionFilterValue {
+  const upper = raw?.trim().toUpperCase();
+  if (upper && VALID_EXECUTION_FILTERS.has(upper as ExecutionFilterValue)) {
+    return upper as ExecutionFilterValue;
+  }
+  return "ALL";
+}
+
 export const AwaitingCompletionTab: React.FC<AwaitingCompletionTabProps> = ({
   refreshSignal = 0,
   onDecisionSuccess,
 }) => {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const initialIssueId = searchParams.get("issueId");
 
   const [items, setItems] = useState<AdminAwaitingCompletionItem[]>([]);
@@ -111,11 +147,14 @@ export const AwaitingCompletionTab: React.FC<AwaitingCompletionTabProps> = ({
 
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [completionStatus, setCompletionStatus] = useState<
-    "ALL" | "PENDING" | "REJECTED" | "NOT_SUBMITTED"
-  >("ALL");
+  const [completionStatus, setCompletionStatus] =
+    useState<CompletionFilterValue>(() =>
+      parseCompletionFilterParam(searchParams.get("completionStatus"))
+    );
   const [executionStatus, setExecutionStatus] =
-    useState<ExecutionFilterValue>("ALL");
+    useState<ExecutionFilterValue>(() =>
+      parseExecutionFilterParam(searchParams.get("executionStatus"))
+    );
   const [page, setPage] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
@@ -136,10 +175,52 @@ export const AwaitingCompletionTab: React.FC<AwaitingCompletionTabProps> = ({
   const seqRef = useRef(0);
 
   useEffect(() => {
-    if (initialIssueId) {
-      setExpandedIssueId(initialIssueId);
+    setExpandedIssueId(searchParams.get("issueId"));
+
+    const nextCompletion = parseCompletionFilterParam(
+      searchParams.get("completionStatus")
+    );
+    const nextExecution = parseExecutionFilterParam(
+      searchParams.get("executionStatus")
+    );
+
+    setCompletionStatus((prev) => {
+      if (prev === nextCompletion) return prev;
+      setPage(1);
+      return nextCompletion;
+    });
+    setExecutionStatus((prev) => {
+      if (prev === nextExecution) return prev;
+      setPage(1);
+      return nextExecution;
+    });
+  }, [searchParams]);
+
+  const handleCompletionStatusChange = (val: string) => {
+    const parsed = parseCompletionFilterParam(val);
+    setCompletionStatus(parsed);
+    setPage(1);
+    const nextParams = new URLSearchParams(searchParams);
+    if (parsed === "ALL") {
+      nextParams.delete("completionStatus");
+    } else {
+      nextParams.set("completionStatus", parsed);
     }
-  }, [initialIssueId]);
+    setSearchParams(nextParams);
+  };
+
+  const handleExecutionStatusChange = (val: string) => {
+    const parsed = parseExecutionFilterParam(val);
+    setExecutionStatus(parsed);
+    setPage(1);
+    const nextParams = new URLSearchParams(searchParams);
+    if (parsed === "ALL") {
+      nextParams.delete("executionStatus");
+    } else {
+      nextParams.set("executionStatus", parsed);
+    }
+    setSearchParams(nextParams);
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -243,20 +324,12 @@ export const AwaitingCompletionTab: React.FC<AwaitingCompletionTabProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <AdminFilterSelect
             value={executionStatus}
-            onChange={(val) => {
-              setExecutionStatus(val as ExecutionFilterValue);
-              setPage(1);
-            }}
+            onChange={handleExecutionStatusChange}
             options={EXECUTION_STATUS_OPTIONS}
           />
           <AdminFilterSelect
             value={completionStatus}
-            onChange={(val) => {
-              setCompletionStatus(
-                val as "ALL" | "PENDING" | "REJECTED" | "NOT_SUBMITTED"
-              );
-              setPage(1);
-            }}
+            onChange={handleCompletionStatusChange}
             options={[
               { value: "ALL", label: "All Proof States" },
               { value: "PENDING", label: "Pending Review" },
@@ -275,10 +348,7 @@ export const AwaitingCompletionTab: React.FC<AwaitingCompletionTabProps> = ({
             <button
               key={opt.value}
               type="button"
-              onClick={() => {
-                setExecutionStatus(opt.value);
-                setPage(1);
-              }}
+              onClick={() => handleExecutionStatusChange(opt.value)}
               className={`rounded-full px-3 py-1 text-xs font-medium border transition-colors cursor-pointer ${
                 active
                   ? "bg-slate-900 text-white border-slate-900"

@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Wallet,
   ArrowDownLeft,
@@ -36,8 +37,31 @@ type ActiveTab = "projects" | "transactions";
 
 const PAGE_SIZE = 10;
 
+function parseWalletTabParam(raw: string | null): ActiveTab {
+  return raw?.trim().toLowerCase() === "transactions" ? "transactions" : "projects";
+}
+
 export const ProviderWalletPage: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<ActiveTab>("projects");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
+    parseWalletTabParam(searchParams.get("tab"))
+  );
+
+  useEffect(() => {
+    const parsed = parseWalletTabParam(searchParams.get("tab"));
+    setActiveTab((prev) => (prev === parsed ? prev : parsed));
+  }, [searchParams]);
+
+  const handleTabChange = (tab: ActiveTab) => {
+    setActiveTab(tab);
+    const nextParams = new URLSearchParams(searchParams);
+    if (tab === "projects") {
+      nextParams.delete("tab");
+    } else {
+      nextParams.set("tab", tab);
+    }
+    setSearchParams(nextParams);
+  };
 
   const [overview, setOverview] = useState<ProviderRevenueOverview | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(true);
@@ -484,7 +508,7 @@ export const ProviderWalletPage: React.FC = () => {
               type="button"
               role="tab"
               aria-selected={activeTab === "projects"}
-              onClick={() => setActiveTab("projects")}
+              onClick={() => handleTabChange("projects")}
               className={`border-b-2 px-4 py-2.5 text-sm font-medium transition-colors cursor-pointer ${
                 activeTab === "projects"
                   ? "border-blue-600 text-blue-600"
@@ -497,7 +521,7 @@ export const ProviderWalletPage: React.FC = () => {
               type="button"
               role="tab"
               aria-selected={activeTab === "transactions"}
-              onClick={() => setActiveTab("transactions")}
+              onClick={() => handleTabChange("transactions")}
               className={`border-b-2 px-4 py-2.5 text-sm font-medium transition-colors cursor-pointer ${
                 activeTab === "transactions"
                   ? "border-blue-600 text-blue-600"

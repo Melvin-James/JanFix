@@ -14,6 +14,7 @@ import type { ISubmitProposalUseCase } from "../../../application/use-cases/usec
 import type { IGetProviderProposalUseCase } from "../../../application/use-cases/usecase interfaces/provider/IGetProviderProposalUseCase.ts";
 import type { IUpdateProposalUseCase } from "../../../application/use-cases/usecase interfaces/provider/IUpdateProposalUseCase.ts";
 import type { IWithdrawProposalUseCase } from "../../../application/use-cases/usecase interfaces/provider/IWithdrawProposalUseCase.ts";
+import type { IGetProviderDashboardUseCase } from "../../../application/use-cases/usecase interfaces/provider/IGetProviderDashboardUseCase.ts";
 import ApiError from "../../../shared/utils/apiError.ts";
 import { AppMessages } from "../../../shared/constants/messages.ts";
 import { sendSuccess, sendPaginated } from "../../../shared/response/index.ts";
@@ -32,6 +33,7 @@ export class ProviderController {
     private _getProviderProposalUseCase?: IGetProviderProposalUseCase,
     private _updateProposalUseCase?: IUpdateProposalUseCase,
     private _withdrawProposalUseCase?: IWithdrawProposalUseCase,
+    private _getProviderDashboardUseCase?: IGetProviderDashboardUseCase,
   ) {}
 
   submit = asyncHandler(
@@ -272,6 +274,20 @@ export class ProviderController {
       const result = await this._withdrawProposalUseCase.execute(issueId, providerId);
 
       sendSuccess(res, undefined, result.message, HttpStatusCode.OK);
+    }
+  );
+
+  getDashboard = asyncHandler(
+    async (req: AuthRequest, res: Response): Promise<void> => {
+      if (!req.user?.userId) {
+        throw new ApiError(HttpStatusCode.UNAUTHORIZED, AppMessages.ERROR.UNAUTHORIZED);
+      }
+      if (!this._getProviderDashboardUseCase) {
+        throw new ApiError(HttpStatusCode.INTERNAL_SERVER_ERROR, "Provider dashboard use case not initialized");
+      }
+
+      const dashboard = await this._getProviderDashboardUseCase.execute(req.user.userId);
+      sendSuccess(res, dashboard, undefined, HttpStatusCode.OK, { dashboard });
     }
   );
 }

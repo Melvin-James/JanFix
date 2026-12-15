@@ -19,6 +19,10 @@ import type { IStorageService } from "../../services/IStorageService.ts";
 import { refreshUploadedFileUrls } from "../../services/refreshUploadedFileUrls.ts";
 import { Role } from "../../../domain/enums/Role.ts";
 import type { IPrivateIssueMemberRepository } from "../../../domain/interface/IPrivateIssueMemberRepository.ts";
+import {
+    getIssueInteractionDeadline,
+    isIssueEligibleForReview,
+} from "../../../shared/utils/issueEligibility.ts";
 
 function buildTimelineEvents(issue: Issue): IssueTimelineEventDTO[] {
     const isNgoOwn = issue.fundingSnapshot?.fundingType === ProposalFundingType.NGO_OWN_FUNDING;
@@ -165,7 +169,8 @@ export class GetIssueByIdUseCase implements IGetIssueByIdUseCase {
     async execute(
         issueId: string,
         requestingUserId?: string,
-        requestingUserRoles?: Role[]
+        requestingUserRoles?: Role[],
+        serverNow: Date = new Date()
     ): Promise<IssueResponseDTO> {
         const issue = await this._issueRepository.findById(issueId);
         if (!issue) {
@@ -350,6 +355,12 @@ export class GetIssueByIdUseCase implements IGetIssueByIdUseCase {
             selectedProposal: selectedProposalDTO,
             selectedProvider: selectedProviderDTO,
             timelineEvents,
+            ...(isAdmin && issue.status === IssueStatus.REPORTED && issue.createdAt
+                ? {
+                    isReviewEligible: isIssueEligibleForReview(issue.createdAt, serverNow),
+                    reviewEligibleAt: getIssueInteractionDeadline(issue.createdAt).toISOString(),
+                }
+                : {}),
         };
     }
 }
