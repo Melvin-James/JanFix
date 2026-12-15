@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import http from "node:http";
 import mongoose, { Types } from "mongoose";
 import dotenv from "dotenv";
+import app from "../app.ts";
 import { IssueStatus } from "../domain/enums/IssueStatus.ts";
 import { IssueVisibility } from "../domain/enums/IssueVisibility.ts";
 import { Role } from "../domain/enums/Role.ts";
@@ -527,6 +529,90 @@ async function runTests() {
                 return true;
             }
         );
+
+        // Verify GET /api/v1/provider/profile works in both USER and SERVICE_PROVIDER modes while excluding payout details
+        // and keeping onboarding submission/resubmission restricted to USER mode.
+        const httpServer = http.createServer(app);
+        await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+        const address = httpServer.address();
+        assert(address && typeof address !== "string");
+        const baseUrl = `http://127.0.0.1:${address.port}`;
+
+        try {
+            const unauthProfileRes = await fetch(`${baseUrl}/api/v1/provider/profile`);
+            assert.equal(unauthProfileRes.status, HttpStatusCode.UNAUTHORIZED);
+
+            const userModeToken = jwtService.generateAccessToken(
+                approvedActiveUserId.toString(),
+                [Role.USER],
+                "USER"
+            );
+            const userModeProfileRes = await fetch(`${baseUrl}/api/v1/provider/profile`, {
+                headers: { Cookie: `accessToken=${userModeToken}` },
+            });
+            assert.equal(userModeProfileRes.status, HttpStatusCode.OK);
+            const userModeBody = (await userModeProfileRes.json()) as {
+                success: boolean;
+                data: { profile: Record<string, unknown> };
+            };
+            assert.equal(userModeBody.success, true);
+            assert.equal(
+                (userModeBody.data.profile.identity as { providerName?: string }).providerName,
+                "Active Pro Services"
+            );
+            assert.equal("payoutDetails" in userModeBody.data.profile, false);
+
+            const providerModeToken = jwtService.generateAccessToken(
+                approvedActiveUserId.toString(),
+                [Role.USER],
+                "SERVICE_PROVIDER"
+            );
+            const providerModeProfileRes = await fetch(
+                `${baseUrl}/api/v1/provider/profile?userId=${pendingProviderUserId.toString()}`,
+                {
+                    headers: { Cookie: `accessToken=${providerModeToken}` },
+                }
+            );
+            assert.equal(providerModeProfileRes.status, HttpStatusCode.OK);
+            const providerModeBody = (await providerModeProfileRes.json()) as {
+                success: boolean;
+                data: { profile: Record<string, unknown> };
+            };
+            assert.equal(providerModeBody.success, true);
+            assert.equal(
+                (providerModeBody.data.profile.identity as { providerName?: string }).providerName,
+                "Active Pro Services"
+            );
+            assert.equal("payoutDetails" in providerModeBody.data.profile, false);
+            assert.equal(JSON.stringify(providerModeBody).includes("upiId"), false);
+            assert.equal(
+                ((providerModeBody.data.profile.documents as { identityProof?: { url?: string } })?.identityProof?.url ?? "").includes("http"),
+                true
+            );
+
+            // Onboarding submit & resubmit must remain blocked in SERVICE_PROVIDER mode (403)
+            const blockedSubmitRes = await fetch(`${baseUrl}/api/v1/provider/onboarding/submit`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `accessToken=${providerModeToken}`,
+                },
+                body: JSON.stringify({}),
+            });
+            assert.equal(blockedSubmitRes.status, HttpStatusCode.FORBIDDEN);
+
+            const blockedResubmitRes = await fetch(`${baseUrl}/api/v1/provider/onboarding/resubmit`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `accessToken=${providerModeToken}`,
+                },
+                body: JSON.stringify({}),
+            });
+            assert.equal(blockedResubmitRes.status, HttpStatusCode.FORBIDDEN);
+        } finally {
+            await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+        }
 
         console.log("\n>>> ALL SERVICE PROVIDER MODE & WORKSPACE TESTS PASSED SUCCESSFULLY! <<<\n");
     } finally {

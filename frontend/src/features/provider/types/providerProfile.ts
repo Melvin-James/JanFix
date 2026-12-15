@@ -78,3 +78,5 @@ export interface ProviderProfile {
 
   payoutDetails?: ProviderPayoutDetails;
 }
+
+export type ProviderProfileResponse = Omit<ProviderProfile, "payoutDetails">;
