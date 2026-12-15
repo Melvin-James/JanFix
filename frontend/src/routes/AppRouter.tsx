@@ -59,6 +59,8 @@ import AdminIssueDetailsPage from "../features/admin/pages/AdminIssueDetailsPage
 import AdminProposalsPage from "../features/admin/pages/AdminProposalsPage";
 import AdminIssueProposalsPage from "../features/admin/pages/AdminIssueProposalsPage";
 import AdminProposalDetailsPage from "../features/admin/pages/AdminProposalDetailsPage";
+import AdminProfilePage from "../features/admin/pages/AdminProfilePage";
+import EditAdminProfilePage from "../features/admin/pages/EditAdminProfilePage";
 
 import IssueFeedPage from "../features/issues/pages/IssueFeedPage";
 import IssueDetailsPage from "../features/issues/pages/IssueDetailsPage";
@@ -423,6 +425,28 @@ function AppRouter() {
             <RoleProtectedRoute allowedRoles={["ADMIN"]}>
               <AdminLayout>
                 <AdminDashboardPage />
+              </AdminLayout>
+            </RoleProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/admin/profile"
+          element={
+            <RoleProtectedRoute allowedRoles={["ADMIN"]}>
+              <AdminLayout>
+                <AdminProfilePage />
+              </AdminLayout>
+            </RoleProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/admin/profile/edit"
+          element={
+            <RoleProtectedRoute allowedRoles={["ADMIN"]}>
+              <AdminLayout>
+                <EditAdminProfilePage />
               </AdminLayout>
             </RoleProtectedRoute>
           }

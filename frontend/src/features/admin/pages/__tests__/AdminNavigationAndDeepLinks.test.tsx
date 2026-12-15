@@ -78,16 +78,24 @@ describe("Admin Navigation & Deep Links", () => {
     expect(screen.queryByRole("link", { name: "Issues" })).not.toBeInTheDocument();
   });
 
-  it("renders accessible Logout button in AdminHeader without dead Help button", () => {
+  it("renders accessible account dropdown in AdminHeader with My Profile and Logout without dead Help button", async () => {
+    const user = userEvent.setup();
     render(
       <MemoryRouter>
         <AdminHeader sidebarOpen={false} onToggleSidebar={vi.fn()} />
       </MemoryRouter>
     );
 
-    const logoutBtn = screen.getByRole("button", { name: /Logout/i });
-    expect(logoutBtn).toBeInTheDocument();
+    const accountMenuBtn = screen.getByRole("button", { name: /account menu/i });
+    expect(accountMenuBtn).toHaveAttribute("aria-haspopup", "menu");
+    expect(accountMenuBtn).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("button", { name: /Help/i })).not.toBeInTheDocument();
+
+    await user.click(accountMenuBtn);
+    expect(accountMenuBtn).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("menuitem", { name: /My Profile/i })).toBeInTheDocument();
+    expect(screen.getByRole("separator")).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Logout/i })).toBeInTheDocument();
   });
 
   it("initializes ProviderWalletPage active tab from ?tab=transactions query parameter", async () => {
