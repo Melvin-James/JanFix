@@ -119,11 +119,10 @@ router.post(
   providerController.resubmit,
 );
 
-// Get provider profile after submission / status inspection
+// Get provider profile (available in both USER mode for onboarding inspection and SERVICE_PROVIDER mode in workspace)
 router.get(
   ApiEndpoints.PROVIDER.PROFILE,
   authenticate,
-  requireActiveMode("USER"),
   providerController.getProfile,
 );
 
