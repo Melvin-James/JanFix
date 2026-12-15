@@ -251,8 +251,8 @@ async function runTests() {
     });
 
     const privateIssue = await IssueModel.create({
-        title: "Private Issue",
-        description: "Confidential reporter issue",
+        title: "Private Verified Issue",
+        description: "Confidential reporter issue verified by admin",
         category: categoryId,
         createdBy: normalUserId,
         visibility: IssueVisibility.PRIVATE,
@@ -262,6 +262,20 @@ async function runTests() {
             coordinates: { latitude: 9.9330, longitude: 76.2690 },
         },
         images: [{ key: "img3.jpg", url: "https://img3.jpg", size: 1024, mimeType: "image/jpeg", originalName: "img3.jpg" }],
+    });
+
+    const privateReportedIssue = await IssueModel.create({
+        title: "Private Reported Issue",
+        description: "Unverified confidential reporter issue",
+        category: categoryId,
+        createdBy: normalUserId,
+        visibility: IssueVisibility.PRIVATE,
+        status: IssueStatus.REPORTED,
+        location: {
+            address: "Private Reported Alley",
+            coordinates: { latitude: 9.9335, longitude: 76.2695 },
+        },
+        images: [{ key: "img3b.jpg", url: "https://img3b.jpg", size: 1024, mimeType: "image/jpeg", originalName: "img3b.jpg" }],
     });
 
     const rejectedIssue = await IssueModel.create({
@@ -431,7 +445,7 @@ async function runTests() {
         });
         assert.equal(activePassed, true);
 
-        console.log("Test 9: Provider issue listing enforces public & non-rejected rules");
+        console.log("Test 9: Provider issue listing enforces verified discovery & private REPORTED exclusion rules");
         const providerIssues = await getProviderIssuesUseCase.execute(
             approvedActiveUserId.toString(),
             1,
@@ -439,12 +453,13 @@ async function runTests() {
         );
         const issueIds = providerIssues.items.map((i) => i.id);
 
-        // Public VERIFIED should be present; unverified REPORTED must NOT appear in provider feed
+        // Public VERIFIED should be present; unverified REPORTED (public or private) must NOT appear
         assert(issueIds.includes(publicVerifiedIssue._id.toString()));
         assert(!issueIds.includes(publicReportedIssue._id.toString()));
+        assert(!issueIds.includes(privateReportedIssue._id.toString()));
 
-        // Private issue must NEVER be in provider feed
-        assert(!issueIds.includes(privateIssue._id.toString()));
+        // Verified private issues matching provider category MUST be discoverable
+        assert(issueIds.includes(privateIssue._id.toString()));
 
         // Rejected issue must NEVER be in provider feed
         assert(!issueIds.includes(rejectedIssue._id.toString()));
@@ -535,6 +550,7 @@ async function runTests() {
                     publicVerifiedIssue._id,
                     publicReportedIssue._id,
                     privateIssue._id,
+                    privateReportedIssue._id,
                     rejectedIssue._id,
                 ],
             },

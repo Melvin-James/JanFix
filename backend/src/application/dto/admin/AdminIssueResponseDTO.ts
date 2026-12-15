@@ -24,6 +24,8 @@ export interface AdminIssueListItemDTO {
     visibility: IssueVisibility;
     location: IssueLocation;
     status: IssueStatus;
+    isReviewEligible?: boolean | undefined;
+    reviewEligibleAt?: Date | undefined;
     upvoteCount: number;
     commentCount: number;
     createdAt: Date;

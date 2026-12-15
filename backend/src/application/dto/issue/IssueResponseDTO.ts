@@ -184,6 +184,8 @@ export interface IssueResponseDTO {
     visibility: IssueVisibility;
     location: IssueLocation;
     status: IssueStatus;
+    isReviewEligible?: boolean | undefined;
+    reviewEligibleAt?: string | undefined;
     rejectionReason?: string | undefined;
     proposalOpenedAt?: Date | undefined;
     proposalDeadlineAt?: Date | undefined;

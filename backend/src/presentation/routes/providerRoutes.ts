@@ -4,6 +4,8 @@ import { CategoryRepository } from "../../infrastructure/repositories/CategoryRe
 import { IssueRepository } from "../../infrastructure/repositories/IssueRepository.ts";
 import { IssueInterestRepository } from "../../infrastructure/repositories/IssueInterestRepository.ts";
 import { ProposalRepository } from "../../infrastructure/repositories/ProposalRepository.ts";
+import { ProviderWalletRepository } from "../../infrastructure/repositories/ProviderWalletRepository.ts";
+import { NotificationRepository } from "../../infrastructure/repositories/NotificationRepository.ts";
 import { ProviderController } from "../controllers/provider/ProviderController.ts";
 import { IssueExecutionController } from "../controllers/issue/IssueExecutionController.ts";
 import { ProviderRevenueController } from "../controllers/provider/ProviderRevenueController.ts";
@@ -22,6 +24,7 @@ import { SubmitProposalUseCase } from "../../application/use-cases/provider/Subm
 import { GetProviderProposalUseCase } from "../../application/use-cases/provider/GetProviderProposalUseCase.ts";
 import { UpdateProposalUseCase } from "../../application/use-cases/provider/UpdateProposalUseCase.ts";
 import { WithdrawProposalUseCase } from "../../application/use-cases/provider/WithdrawProposalUseCase.ts";
+import { GetProviderDashboardUseCase } from "../../application/use-cases/provider/GetProviderDashboardUseCase.ts";
 import { authenticate, requireActiveProvider } from "../middlewares/authMiddleware.ts";
 import validate from "../middlewares/validate.ts";
 import { providerApplicationSchema } from "../validators/provider/providerApplicationSchema.ts";
@@ -44,6 +47,8 @@ const categoryRepository = new CategoryRepository();
 const issueRepository = new IssueRepository();
 const issueInterestRepository = new IssueInterestRepository();
 const proposalRepository = new ProposalRepository();
+const providerWalletRepository = new ProviderWalletRepository();
+const notificationRepository = new NotificationRepository();
 const storageService = new S3StorageService();
 
 const submitProviderApplicationUseCase = new SubmitProviderApplicationUseCase(
@@ -64,6 +69,14 @@ const submitProposalUseCase = new SubmitProposalUseCase(issueRepository, proposa
 const getProviderProposalUseCase = new GetProviderProposalUseCase(proposalRepository);
 const updateProposalUseCase = new UpdateProposalUseCase(issueRepository, proposalRepository);
 const withdrawProposalUseCase = new WithdrawProposalUseCase(issueRepository, proposalRepository);
+const getProviderDashboardUseCase = new GetProviderDashboardUseCase(
+  issueRepository,
+  proposalRepository,
+  userRepository,
+  providerWalletRepository,
+  notificationRepository,
+  storageService,
+);
 
 const providerController = new ProviderController(
   submitProviderApplicationUseCase,
@@ -78,6 +91,7 @@ const providerController = new ProviderController(
   getProviderProposalUseCase,
   updateProposalUseCase,
   withdrawProposalUseCase,
+  getProviderDashboardUseCase,
 );
 
 // Get active categories for provider onboarding
@@ -120,6 +134,15 @@ router.post(
   requireActiveMode("SERVICE_PROVIDER"),
   validate(activateProviderSchema),
   providerController.activate,
+);
+
+// Provider command centre dashboard summary (Service Provider mode, activated account only)
+router.get(
+  ApiEndpoints.PROVIDER.DASHBOARD,
+  authenticate,
+  requireActiveMode("SERVICE_PROVIDER"),
+  requireActiveProvider,
+  providerController.getDashboard,
 );
 
 // Provider workspace: Eligible civic issues listing (Service Provider mode, activated account only)

@@ -173,6 +173,8 @@ const userSchema = new mongoose.Schema(
         timestamps: true,
     });
 
+userSchema.index({ "providerProfile.status.applicationStatus": 1 });
+
 const UserModel = mongoose.model<UserDocument>("User", userSchema);
 
 export { UserModel };

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Briefcase, MapPin, Calendar, CheckCircle2, Clock, Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
 import ProviderLayout from "../components/workspace/ProviderLayout";
@@ -19,17 +19,60 @@ import {
   resolveScheduledCompletionMs,
 } from "../../../utils/date";
 
+const VALID_ASSIGNED_EXECUTION_FILTERS = new Set([
+  "ALL",
+  "UPCOMING",
+  "POSTPONEMENT_REQUESTED",
+  "POSTPONED",
+  "RESCHEDULED",
+  "DELAYED",
+  "ONGOING",
+]);
+
+function parseAssignedExecutionStatus(raw: string | null): string {
+  const upper = raw?.trim().toUpperCase();
+  if (upper && VALID_ASSIGNED_EXECUTION_FILTERS.has(upper)) {
+    return upper;
+  }
+  return "ALL";
+}
+
 export const ProviderAssignedWorkPage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [issues, setIssues] = useState<AssignedWorkIssueItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [executionStatusFilter, setExecutionStatusFilter] = useState("ALL");
+  const [executionStatusFilter, setExecutionStatusFilter] = useState(() =>
+    parseAssignedExecutionStatus(searchParams.get("executionStatus"))
+  );
   const [executionTarget, setExecutionTarget] = useState<AssignedWorkIssueItem | null>(null);
   const [completionTarget, setCompletionTarget] = useState<AssignedWorkIssueItem | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const parsed = parseAssignedExecutionStatus(searchParams.get("executionStatus"));
+    setExecutionStatusFilter((prev) => {
+      if (prev === parsed) return prev;
+      setPage(1);
+      return parsed;
+    });
+  }, [searchParams]);
+
+  const handleExecutionStatusChange = (val: string) => {
+    const parsed = parseAssignedExecutionStatus(val);
+    setExecutionStatusFilter(parsed);
+    setPage(1);
+    const nextParams = new URLSearchParams(searchParams);
+    if (parsed === "ALL") {
+      nextParams.delete("executionStatus");
+    } else {
+      nextParams.set("executionStatus", parsed);
+    }
+    setSearchParams(nextParams);
+  };
 
   useEffect(() => {
     const syncNow = () => setNowMs(Date.now());
@@ -133,10 +176,7 @@ export const ProviderAssignedWorkPage: React.FC = () => {
         </div>
         <FilterSelect
           value={executionStatusFilter}
-          onChange={(val) => {
-            setExecutionStatusFilter(val);
-            setPage(1);
-          }}
+          onChange={handleExecutionStatusChange}
           options={[
             { value: "ALL", label: "All Execution States" },
             { value: "UPCOMING", label: "Upcoming" },

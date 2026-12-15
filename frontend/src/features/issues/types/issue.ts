@@ -222,6 +222,8 @@ export interface Issue {
   visibility: IssueVisibility;
   location: IssueLocation;
   status: IssueStatus;
+  isReviewEligible?: boolean;
+  reviewEligibleAt?: string;
   rejectionReason?: string;
   proposalOpenedAt?: string;
   proposalDeadlineAt?: string;

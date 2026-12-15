@@ -6,6 +6,7 @@ import type { PaginatedResult } from "../../shared/types/Pagination.ts";
 export interface IssueWithProposalsFilters {
     search?: string | undefined;
     category?: string | undefined;
+    windowState?: "ALL" | "OPEN" | "CLOSED_PENDING_SELECTION" | "SELECTED" | string | undefined;
     sortBy?: "proposals_desc" | "proposals_asc" | "newest" | "oldest" | string | undefined;
 }
 

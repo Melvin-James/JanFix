@@ -2,7 +2,7 @@ import { useEffect, useState, useRef } from "react";
 
 import { Eye } from "lucide-react";
 
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { getProviderApplications } from "../services/adminService";
 
@@ -23,9 +23,26 @@ import {
     StatusBadge,
 } from "../components";
 
+type ProviderApplicationStatusFilter = "ALL" | "UNDER_REVIEW" | "APPROVED" | "REJECTED";
+const VALID_APP_STATUSES = new Set<ProviderApplicationStatusFilter>([
+    "ALL",
+    "UNDER_REVIEW",
+    "APPROVED",
+    "REJECTED",
+]);
+
+function parseProviderApplicationStatus(raw: string | null): ProviderApplicationStatusFilter {
+    const upper = raw?.trim().toUpperCase();
+    if (upper && VALID_APP_STATUSES.has(upper as ProviderApplicationStatusFilter)) {
+        return upper as ProviderApplicationStatusFilter;
+    }
+    return "ALL";
+}
+
 function ProviderApplicationsPage() {
 
     const navigate = useNavigate();
+    const [searchParams, setSearchParams] = useSearchParams();
 
     const [applications, setApplications] = useState<ProviderApplication[]>([]);
 
@@ -39,7 +56,9 @@ function ProviderApplicationsPage() {
 
     const [providerTypeFilter, setProviderTypeFilter] = useState("ALL");
 
-    const [statusFilter, setStatusFilter] = useState("ALL");
+    const [statusFilter, setStatusFilter] = useState<string>(() =>
+        parseProviderApplicationStatus(searchParams.get("status"))
+    );
 
     const [currentPage, setCurrentPage] = useState(1);
 
@@ -64,8 +83,30 @@ function ProviderApplicationsPage() {
     }, [search]);
 
     useEffect(() => {
+        const parsed = parseProviderApplicationStatus(searchParams.get("status"));
+        setStatusFilter((prev) => {
+            if (prev === parsed) return prev;
+            setCurrentPage(1);
+            return parsed;
+        });
+    }, [searchParams]);
+
+    const handleStatusFilterChange = (val: string) => {
+        const parsed = parseProviderApplicationStatus(val);
+        setStatusFilter(parsed);
         setCurrentPage(1);
-    }, [providerTypeFilter, statusFilter]);
+        const nextParams = new URLSearchParams(searchParams);
+        if (parsed === "ALL") {
+            nextParams.delete("status");
+        } else {
+            nextParams.set("status", parsed);
+        }
+        setSearchParams(nextParams);
+    };
+
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [providerTypeFilter]);
 
     useEffect(() => {
 
@@ -179,7 +220,7 @@ function ProviderApplicationsPage() {
 
                         <AdminFilterSelect
                             value={statusFilter}
-                            onChange={setStatusFilter}
+                            onChange={handleStatusFilterChange}
                             options={[
                                 { value: "ALL", label: "All Statuses" },
                                 { value: "UNDER_REVIEW", label: "Under Review" },
