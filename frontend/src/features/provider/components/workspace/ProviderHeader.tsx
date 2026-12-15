@@ -44,6 +44,7 @@ export default function ProviderHeader({
       const response = await switchMode("USER");
       setUser(response.data.user);
       toast.success("User mode activated");
+      setDropdownOpen(false);
       navigate("/home");
     } catch (err: unknown) {
       console.error("Failed to switch to user mode:", err);
@@ -59,6 +60,7 @@ export default function ProviderHeader({
   };
 
   const handleLogout = async () => {
+    setDropdownOpen(false);
     try {
       await logoutUser();
       clearAuth();
@@ -69,7 +71,8 @@ export default function ProviderHeader({
   };
 
   const handleProfileClick = () => {
-    navigate("/profile");
+    setDropdownOpen(false);
+    navigate("/provider/profile");
   };
 
   return (

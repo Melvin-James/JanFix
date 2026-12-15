@@ -84,6 +84,7 @@ import { ProviderWalletPage } from "../features/provider/pages/ProviderWalletPag
 import { ProviderNocManagementPage } from "../features/provider/pages/ProviderNocManagementPage";
 import { ProviderGoalReachedPage } from "../features/provider/pages/ProviderGoalReachedPage";
 import ProviderActivationPage from "../features/provider/pages/ProviderActivationPage";
+import ProviderProfilePage from "../features/provider/pages/ProviderProfilePage";
 import ProviderIssueDetailsPage from "../features/provider/pages/ProviderIssueDetailsPage";
 import ProviderProposalSubmissionPage from "../features/provider/pages/ProviderProposalSubmissionPage";
 
@@ -410,6 +411,15 @@ function AppRouter() {
           element={
             <ProviderModeRoute>
               <ProviderWalletPage />
+            </ProviderModeRoute>
+          }
+        />
+
+        <Route
+          path="/provider/profile"
+          element={
+            <ProviderModeRoute>
+              <ProviderProfilePage />
             </ProviderModeRoute>
           }
         />

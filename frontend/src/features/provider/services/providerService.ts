@@ -2,28 +2,28 @@ import axiosInstance from "../../../api/axios";
 
 import type { AuthUser } from "../../auth/types/authUser";
 
-import type { ProviderProfile } from "../types/providerProfile";
+import type { ProviderProfileResponse } from "../types/providerProfile";
 
 import type { ProviderDraft } from "../store/providerOnboardingStore";
 import type { ProviderActivationFormData } from "../validations/providerActivationSchema";
 
-export const getProviderProfile =
-    async (): Promise<{
+export const getProviderProfile = async (
+    signal?: AbortSignal
+): Promise<{
+    success: boolean;
+    data: {
+        profile: ProviderProfileResponse;
+    };
+}> => {
+    const response = await axiosInstance.get<{
         success: boolean;
         data: {
-            profile: ProviderProfile;
+            profile: ProviderProfileResponse;
         };
-    }> => {
+    }>("/provider/profile", { signal });
 
-        const response = await axiosInstance.get<{
-            success: boolean;
-            data: {
-                profile: ProviderProfile;
-            };
-        }>("/provider/profile");
-
-        return response.data;
-    }
+    return response.data;
+};
 
 
 export const submitProviderApplication =
