@@ -40,11 +40,18 @@ export type AdminProposalsSortOption =
   | "newest"
   | "oldest";
 
+export type AdminProposalWindowStateFilter =
+  | "ALL"
+  | "OPEN"
+  | "CLOSED_PENDING_SELECTION"
+  | "SELECTED";
+
 export interface GetAdminIssuesWithProposalsParams {
   page?: number;
   pageSize?: number;
   search?: string;
   category?: string;
+  windowState?: AdminProposalWindowStateFilter;
   sortBy?: AdminProposalsSortOption;
 }
 

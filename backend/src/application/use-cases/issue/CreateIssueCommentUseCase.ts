@@ -3,6 +3,7 @@ import type { IIssueRepository } from "../../../domain/interface/IIssueRepositor
 import type { IIssueCommentRepository } from "../../../domain/interface/IIssueCommentRepository.ts";
 import type { IssueCommentResponseDTO } from "../../dto/issue/IssueCommentResponseDTO.ts";
 import type { ICreateIssueCommentUseCase } from "../usecase interfaces/issue/ICreateIssueCommentUseCase.ts";
+import type { PrivateIssueAccessPolicy } from "../../services/PrivateIssueAccessPolicy.ts";
 import ApiError from "../../../shared/utils/apiError.ts";
 import { HttpStatusCode } from "../../../shared/enums/HttpStatusCode.ts";
 import { IssueVisibility } from "../../../domain/enums/IssueVisibility.ts";
@@ -13,7 +14,8 @@ import { isIssueInteractionOpen } from "../../../shared/utils/issueEligibility.t
 export class CreateIssueCommentUseCase implements ICreateIssueCommentUseCase {
     constructor(
         private readonly _issueRepository: IIssueRepository,
-        private readonly _issueCommentRepository: IIssueCommentRepository
+        private readonly _issueCommentRepository: IIssueCommentRepository,
+        private readonly _privateAccessPolicy?: PrivateIssueAccessPolicy
     ) {}
 
     async execute(issueId: string, userId: string, body: string): Promise<IssueCommentResponseDTO> {
@@ -32,13 +34,19 @@ export class CreateIssueCommentUseCase implements ICreateIssueCommentUseCase {
 
         const isCreator = Boolean(issue.createdBy === userId);
 
-        // Enforce issue visibility rules
+        // Enforce issue visibility rules across all post-approval states
         const isApprovedPrivateIssue =
             issue.visibility === IssueVisibility.PRIVATE &&
-            issue.status === IssueStatus.VERIFIED;
+            issue.status !== IssueStatus.REPORTED &&
+            issue.status !== IssueStatus.REJECTED;
 
         if (isApprovedPrivateIssue && !isCreator) {
-            throw new ApiError(HttpStatusCode.FORBIDDEN, "You do not have permission to view this private issue");
+            const isMember = this._privateAccessPolicy
+                ? await this._privateAccessPolicy.isActiveMember(issueId, userId)
+                : false;
+            if (!isMember) {
+                throw new ApiError(HttpStatusCode.FORBIDDEN, "You do not have permission to view this private issue");
+            }
         }
 
         // Enforce 24-hour interaction window based on server-controlled issue creation timestamp

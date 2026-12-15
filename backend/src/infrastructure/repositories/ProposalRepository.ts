@@ -9,6 +9,8 @@ import type { PaginatedResult } from "../../shared/types/Pagination.ts";
 import { ProposalModel } from "../models/ProposalModel.ts";
 import { ProposalMapper } from "../mappers/ProposalMapper.ts";
 import { ProposalStatus } from "../../domain/enums/ProposalStatus.ts";
+import { IssueStatus } from "../../domain/enums/IssueStatus.ts";
+import { ProposalWindowStatus } from "../../domain/enums/ProposalWindowStatus.ts";
 
 export class ProposalRepository implements IProposalRepository {
     async create(proposal: Omit<Proposal, "id" | "createdAt" | "updatedAt">): Promise<Proposal> {
@@ -213,6 +215,11 @@ export class ProposalRepository implements IProposalRepository {
             $group: {
                 _id: "$issueId",
                 proposalCount: { $sum: 1 },
+                submittedCount: {
+                    $sum: {
+                        $cond: [{ $eq: ["$status", ProposalStatus.SUBMITTED] }, 1, 0],
+                    },
+                },
                 latestProposalSubmittedAt: { $max: "$submittedAt" },
                 providerIds: { $addToSet: "$providerId" },
             },
@@ -276,6 +283,29 @@ export class ProposalRepository implements IProposalRepository {
         if (filters?.search && filters.search.trim().length > 0) {
             const escaped = filters.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
             postFilterMatch["issueDoc.title"] = { $regex: escaped, $options: "i" };
+        }
+
+        const windowState = filters?.windowState?.toString().toUpperCase();
+        const serverNow = new Date();
+        if (windowState === "CLOSED_PENDING_SELECTION") {
+            postFilterMatch["issueDoc.status"] = IssueStatus.VERIFIED;
+            postFilterMatch["issueDoc.proposalWindowStatus"] = { $ne: ProposalWindowStatus.CANCELLED };
+            postFilterMatch["issueDoc.proposalDeadlineAt"] = { $lte: serverNow };
+            postFilterMatch["submittedCount"] = { $gt: 0 };
+            postFilterMatch["$or"] = [
+                { "issueDoc.selectedProposalId": null },
+                { "issueDoc.selectedProposalId": { $exists: false } },
+            ];
+        } else if (windowState === "OPEN") {
+            postFilterMatch["issueDoc.status"] = IssueStatus.VERIFIED;
+            postFilterMatch["issueDoc.proposalWindowStatus"] = ProposalWindowStatus.OPEN;
+            postFilterMatch["issueDoc.proposalDeadlineAt"] = { $gt: serverNow };
+            postFilterMatch["$or"] = [
+                { "issueDoc.selectedProposalId": null },
+                { "issueDoc.selectedProposalId": { $exists: false } },
+            ];
+        } else if (windowState === "SELECTED") {
+            postFilterMatch["issueDoc.selectedProposalId"] = { $exists: true, $ne: null };
         }
 
         // Step 7: Sorting

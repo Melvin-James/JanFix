@@ -18,6 +18,7 @@ export const ApiEndpoints = {
   },
   PROVIDER: {
     BASE: "/api/v1/provider",
+    DASHBOARD: "/dashboard",
     ONBOARDING_SUBMIT: "/onboarding/submit",
     ONBOARDING_RESUBMIT: "/onboarding/resubmit",
     PROFILE: "/profile",
@@ -40,6 +41,7 @@ export const ApiEndpoints = {
   },
   ADMIN: {
     BASE: "/api/v1/admin",
+    DASHBOARD: "/dashboard",
     PROVIDER_APPLICATIONS: "/provider-applications",
     PROVIDER_APPLICATION_DETAILS: "/provider-applications/:userId",
     APPROVE_PROVIDER_APPLICATION: "/provider-applications/:userId/approve",

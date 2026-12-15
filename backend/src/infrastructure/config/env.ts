@@ -1,13 +1,62 @@
 
-import "dotenv/config";
-
+import fs from "node:fs";
+import path from "node:path";
+import dotenv from "dotenv";
 import { z } from "zod";
+
+dotenv.config();
+
+const backendRootEnvPath = path.resolve(import.meta.dirname, "../../../.env");
+if (!process.env.MONGO_URI && fs.existsSync(backendRootEnvPath)) {
+  dotenv.config({ path: backendRootEnvPath });
+}
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(5000),
 
-  MONGO_URI: z.string().min(1),
-  REDIS_URL: z.string().min(1),
+  MONGO_URI: z
+    .string()
+    .trim()
+    .min(1)
+    .refine((value) => /^mongodb(\+srv)?:\/\//i.test(value), {
+      message: "MONGO_URI must use the mongodb:// or mongodb+srv:// scheme",
+    }),
+  MONGO_SERVER_SELECTION_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .max(60000)
+    .default(10000),
+
+  REDIS_URL: z
+    .string()
+    .trim()
+    .min(1)
+    .refine((value) => /^(rediss?:\/\/|unix:)/i.test(value), {
+      message: "REDIS_URL must use redis://, rediss://, or unix: scheme",
+    }),
+  REDIS_CONNECT_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .max(60000)
+    .default(8000),
+  REDIS_MAX_CONNECT_RETRIES: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(20)
+    .default(3),
+
+  CLIENT_URL: z.string().trim().url().default("http://localhost:5173"),
+  TRUST_PROXY: z
+    .string()
+    .trim()
+    .optional()
+    .refine((value) => value === undefined || value.toLowerCase() !== "true", {
+      message:
+        "TRUST_PROXY must not be set to permissive 'true'; use a hop count (e.g. '1') or 'loopback'",
+    }),
 
   JWT_ACCESS_SECRET: z.string().min(1),
   JWT_REFRESH_SECRET: z.string().min(1),
@@ -48,3 +97,12 @@ if (!result.success) {
 }
 
 export const env = result.data;
+
+export function resolveTrustProxySetting(
+  rawTrustProxy?: string
+): boolean | number | string | undefined {
+  if (!rawTrustProxy) return undefined;
+  if (rawTrustProxy.toLowerCase() === "false") return false;
+  if (/^\d+$/.test(rawTrustProxy)) return Number(rawTrustProxy);
+  return rawTrustProxy;
+}

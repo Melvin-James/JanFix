@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { RotateCcw } from "lucide-react";
 import {
   AdminPageHeader,
@@ -17,6 +17,7 @@ import { getIssuesWithProposals } from "../services/adminProposalService";
 import { getCategories } from "../services/categoryService";
 import type {
   AdminIssueProposalSummary,
+  AdminProposalWindowStateFilter,
   AdminProposalsSortOption,
 } from "../types/adminProposalTypes";
 import type { Category } from "../types/Category";
@@ -28,8 +29,34 @@ const SORT_OPTIONS = [
   { value: "oldest", label: "Oldest First" },
 ];
 
+const WINDOW_STATE_OPTIONS: Array<{
+  value: AdminProposalWindowStateFilter;
+  label: string;
+}> = [
+  { value: "ALL", label: "All Proposal Windows" },
+  { value: "CLOSED_PENDING_SELECTION", label: "Closed — Awaiting Selection" },
+  { value: "OPEN", label: "Open Windows" },
+  { value: "SELECTED", label: "Proposal Selected" },
+];
+
+const VALID_WINDOW_STATES = new Set<AdminProposalWindowStateFilter>([
+  "ALL",
+  "OPEN",
+  "CLOSED_PENDING_SELECTION",
+  "SELECTED",
+]);
+
+function parseWindowStateParam(raw: string | null): AdminProposalWindowStateFilter {
+  const upper = raw?.trim().toUpperCase();
+  if (upper && VALID_WINDOW_STATES.has(upper as AdminProposalWindowStateFilter)) {
+    return upper as AdminProposalWindowStateFilter;
+  }
+  return "ALL";
+}
+
 export const AdminProposalsPage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [issues, setIssues] = useState<AdminIssueProposalSummary[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -39,12 +66,38 @@ export const AdminProposalsPage: React.FC = () => {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
+  const [windowStateFilter, setWindowStateFilter] =
+    useState<AdminProposalWindowStateFilter>(() =>
+      parseWindowStateParam(searchParams.get("windowState"))
+    );
   const [sortBy, setSortBy] = useState<AdminProposalsSortOption>("proposals_desc");
 
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
   const pageSize = 12;
+
+  useEffect(() => {
+    const parsed = parseWindowStateParam(searchParams.get("windowState"));
+    setWindowStateFilter((prev) => {
+      if (prev === parsed) return prev;
+      setCurrentPage(1);
+      return parsed;
+    });
+  }, [searchParams]);
+
+  const handleWindowStateChange = (value: string) => {
+    const parsed = parseWindowStateParam(value);
+    setWindowStateFilter(parsed);
+    setCurrentPage(1);
+    const nextParams = new URLSearchParams(searchParams);
+    if (parsed === "ALL") {
+      nextParams.delete("windowState");
+    } else {
+      nextParams.set("windowState", parsed);
+    }
+    setSearchParams(nextParams);
+  };
 
   // Debounce search input by 400ms
   useEffect(() => {
@@ -82,6 +135,7 @@ export const AdminProposalsPage: React.FC = () => {
           pageSize,
           search: debouncedSearch || undefined,
           category: categoryFilter !== "ALL" ? categoryFilter : undefined,
+          windowState: windowStateFilter !== "ALL" ? windowStateFilter : undefined,
           sortBy,
         });
 
@@ -106,18 +160,25 @@ export const AdminProposalsPage: React.FC = () => {
     return () => {
       isCancelled = true;
     };
-  }, [currentPage, debouncedSearch, categoryFilter, sortBy]);
+  }, [currentPage, debouncedSearch, categoryFilter, windowStateFilter, sortBy]);
 
   const handleResetFilters = () => {
     setSearch("");
     setDebouncedSearch("");
     setCategoryFilter("ALL");
+    setWindowStateFilter("ALL");
     setSortBy("proposals_desc");
     setCurrentPage(1);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("windowState");
+    setSearchParams(nextParams);
   };
 
   const hasActiveFilters =
-    search.trim() !== "" || categoryFilter !== "ALL" || sortBy !== "proposals_desc";
+    search.trim() !== "" ||
+    categoryFilter !== "ALL" ||
+    windowStateFilter !== "ALL" ||
+    sortBy !== "proposals_desc";
 
   const categoryOptions = [
     { value: "ALL", label: "All Categories" },
@@ -152,6 +213,12 @@ export const AdminProposalsPage: React.FC = () => {
                 setCurrentPage(1);
               }}
               options={categoryOptions}
+            />
+
+            <AdminFilterSelect
+              value={windowStateFilter}
+              onChange={handleWindowStateChange}
+              options={WINDOW_STATE_OPTIONS}
             />
 
             <AdminFilterSelect

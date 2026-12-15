@@ -9,6 +9,7 @@ import type { BudgetItem, ExecutionRoadmapItem, ProposalNgoDetails } from "../..
 import { ProposalStatus } from "../../../domain/enums/ProposalStatus.ts";
 import { ProposalWindowStatus } from "../../../domain/enums/ProposalWindowStatus.ts";
 import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
+import { IssueVisibility } from "../../../domain/enums/IssueVisibility.ts";
 import { ProviderType } from "../../../domain/enums/ProviderType.ts";
 import { ProposalFundingType } from "../../../domain/enums/ProposalFundingType.ts";
 import { Role } from "../../../domain/enums/Role.ts";
@@ -51,6 +52,13 @@ export class SubmitProposalUseCase implements ISubmitProposalUseCase {
             throw new ApiError(HttpStatusCode.NOT_FOUND, "Issue not found");
         }
 
+        if (issue.visibility === IssueVisibility.PRIVATE && issue.status === IssueStatus.REPORTED) {
+            throw new ApiError(
+                HttpStatusCode.FORBIDDEN,
+                "Service providers cannot submit proposals for unverified private issues"
+            );
+        }
+
         if (issue.status !== IssueStatus.VERIFIED) {
             throw new ApiError(
                 HttpStatusCode.BAD_REQUEST,
@@ -89,6 +97,14 @@ export class SubmitProposalUseCase implements ISubmitProposalUseCase {
             throw new ApiError(
                 HttpStatusCode.FORBIDDEN,
                 "You must have an approved and active service provider account to submit proposals"
+            );
+        }
+
+        const providerCategories = user.providerProfile?.workPreferences?.categoriesWillingToWork ?? [];
+        if (providerCategories.length > 0 && !providerCategories.includes(issue.category)) {
+            throw new ApiError(
+                HttpStatusCode.FORBIDDEN,
+                "This issue is outside your approved service categories"
             );
         }
 

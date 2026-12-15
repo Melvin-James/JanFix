@@ -19,6 +19,7 @@ export const getIssuesWithProposals = async (
       pageSize: params.pageSize,
       search: params.search || undefined,
       category: params.category || undefined,
+      windowState: params.windowState && params.windowState !== "ALL" ? params.windowState : undefined,
       sortBy: params.sortBy || undefined,
     },
   });

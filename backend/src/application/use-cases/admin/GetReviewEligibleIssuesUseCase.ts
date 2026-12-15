@@ -6,6 +6,11 @@ import type { PaginatedResult } from "../../../shared/types/Pagination.ts";
 import { refreshUploadedFileUrls } from "../../services/refreshUploadedFileUrls.ts";
 import ApiError from "../../../shared/utils/apiError.ts";
 import { HttpStatusCode } from "../../../shared/enums/HttpStatusCode.ts";
+import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
+import {
+    getIssueInteractionDeadline,
+    isIssueEligibleForReview,
+} from "../../../shared/utils/issueEligibility.ts";
 
 export class GetReviewEligibleIssuesUseCase implements IGetReviewEligibleIssuesUseCase {
     constructor(
@@ -47,6 +52,13 @@ export class GetReviewEligibleIssuesUseCase implements IGetReviewEligibleIssuesU
                     urlCache
                 );
 
+                const createdAt = item.issue.createdAt || new Date();
+                const isReviewEligible =
+                    item.issue.status === IssueStatus.REPORTED
+                        ? isIssueEligibleForReview(createdAt, serverNow)
+                        : true;
+                const reviewEligibleAt = getIssueInteractionDeadline(createdAt);
+
                 return {
                     id: item.issue.id || "",
                     title: item.issue.title,
@@ -57,9 +69,11 @@ export class GetReviewEligibleIssuesUseCase implements IGetReviewEligibleIssuesU
                     visibility: item.issue.visibility,
                     location: item.issue.location,
                     status: item.issue.status,
+                    isReviewEligible,
+                    reviewEligibleAt,
                     upvoteCount: item.upvoteCount,
                     commentCount: item.commentCount,
-                    createdAt: item.issue.createdAt || new Date(),
+                    createdAt,
                     updatedAt: item.issue.updatedAt || new Date(),
                 };
             })

@@ -42,6 +42,7 @@ import type { IGetAdminProposalDetailsUseCase } from "../../../application/use-c
 import type { IGetIssueProposalsRecommendationUseCase } from "../../../application/use-cases/usecase interfaces/admin/IGetIssueProposalsRecommendationUseCase.ts";
 import type { IGetProposalAISummaryUseCase } from "../../../application/use-cases/usecase interfaces/admin/IGetProposalAISummaryUseCase.ts";
 import type { ISelectProposalUseCase } from "../../../application/use-cases/usecase interfaces/admin/ISelectProposalUseCase.ts";
+import type { IGetAdminDashboardUseCase } from "../../../application/use-cases/usecase interfaces/admin/IGetAdminDashboardUseCase.ts";
 import { Role } from "../../../domain/enums/Role.ts";
 import ApiError from "../../../shared/utils/apiError.ts";
 
@@ -99,6 +100,8 @@ export class AdminController {
         private readonly _getProposalAISummaryUseCase?: IGetProposalAISummaryUseCase,
 
         private readonly _selectProposalUseCase?: ISelectProposalUseCase,
+
+        private readonly _getAdminDashboardUseCase?: IGetAdminDashboardUseCase,
 
     ) { }
 
@@ -498,11 +501,13 @@ export class AdminController {
             const pageSize = req.query.pageSize ? parseInt(req.query.pageSize as string, 10) : 10;
             const search = req.query.search as string | undefined;
             const category = req.query.category as string | undefined;
+            const windowState = req.query.windowState as string | undefined;
             const sortBy = req.query.sortBy as string | undefined;
 
             const result = await this._getIssuesWithProposalsUseCase.execute(page, pageSize, {
                 search,
                 category,
+                windowState,
                 sortBy,
             });
 
@@ -595,6 +600,23 @@ export class AdminController {
                 HttpStatusCode.OK,
                 { selection: result }
             );
+        }
+    );
+
+    getDashboard = asyncHandler(
+        async (req: AuthRequest, res: Response): Promise<void> => {
+            if (!req.user) {
+                throw new ApiError(HttpStatusCode.UNAUTHORIZED, AppMessages.ERROR.UNAUTHORIZED);
+            }
+            if (!req.user.roles?.includes(Role.ADMIN)) {
+                throw new ApiError(HttpStatusCode.FORBIDDEN, AppMessages.ERROR.FORBIDDEN);
+            }
+            if (!this._getAdminDashboardUseCase) {
+                throw new ApiError(HttpStatusCode.INTERNAL_SERVER_ERROR, "Admin dashboard service not wired");
+            }
+
+            const dashboard = await this._getAdminDashboardUseCase.execute();
+            sendSuccess(res, dashboard, undefined, HttpStatusCode.OK, { dashboard });
         }
     );
 

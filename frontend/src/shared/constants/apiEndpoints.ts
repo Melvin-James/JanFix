@@ -41,6 +41,7 @@ export const ApiEndpoints = {
   },
   ADMIN: {
     BASE: "/admin",
+    DASHBOARD: "/admin/dashboard",
     USERS: "/admin/users",
     SERVICE_PROVIDERS: "/admin/service-providers",
     PROVIDER_APPLICATIONS: "/admin/provider-applications",
@@ -68,6 +69,7 @@ export const ApiEndpoints = {
   },
   PROVIDER: {
     BASE: "/provider",
+    DASHBOARD: "/provider/dashboard",
     ONBOARDING_SUBMIT: "/provider/onboarding/submit",
     ONBOARDING_RESUBMIT: "/provider/onboarding/resubmit",
     PROFILE: "/provider/profile",

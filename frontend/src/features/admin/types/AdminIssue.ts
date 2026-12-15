@@ -22,6 +22,8 @@ export interface AdminIssueListItem {
   visibility: IssueVisibility;
   location: IssueLocation;
   status: IssueStatus;
+  isReviewEligible?: boolean;
+  reviewEligibleAt?: string;
   rejectionReason?: string;
   upvoteCount: number;
   commentCount: number;

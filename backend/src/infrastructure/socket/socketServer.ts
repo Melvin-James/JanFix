@@ -1,5 +1,6 @@
 import type { Server as HttpServer } from "node:http";
 import { Server as SocketIOServer, type Socket } from "socket.io";
+import { env } from "../config/env.ts";
 import { socketAuthMiddleware, type SocketAuthenticatedUser } from "./socketAuthMiddleware.ts";
 import { checkChatRateLimit } from "./chatRateLimiter.ts";
 import { UserRepository } from "../repositories/UserRepository.ts";
@@ -20,10 +21,24 @@ export function getSocketIO(): SocketIOServer | null {
     return ioInstance;
 }
 
+export async function closeSocketServer(): Promise<void> {
+    if (!ioInstance) {
+        return;
+    }
+    const instance = ioInstance;
+    ioInstance = null;
+    await new Promise<void>((resolve) => {
+        instance.close(() => {
+            resolve();
+        });
+    });
+    logger.info("Socket.IO server closed");
+}
+
 export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     const io = new SocketIOServer(httpServer, {
         cors: {
-            origin: "http://localhost:5173",
+            origin: env.CLIENT_URL,
             credentials: true,
         },
     });
