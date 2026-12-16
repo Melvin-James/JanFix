@@ -119,6 +119,7 @@ export class UpdateProposalUseCase implements IUpdateProposalUseCase {
 
         // 6. Validate Budget Items & Total if provided
         if (currentFundingType === ProposalFundingType.NGO_OWN_FUNDING) {
+            updates.fundingType = currentFundingType;
             updates.budgetItems = [];
             updates.totalBudgetPaise = 0;
         } else if (dto.budgetItems !== undefined) {
