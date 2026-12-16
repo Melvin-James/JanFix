@@ -63,6 +63,7 @@ import AdminProfilePage from "../features/admin/pages/AdminProfilePage";
 import EditAdminProfilePage from "../features/admin/pages/EditAdminProfilePage";
 
 import IssueFeedPage from "../features/issues/pages/IssueFeedPage";
+import IssueMapPage from "../features/issues/pages/IssueMapPage";
 import IssueDetailsPage from "../features/issues/pages/IssueDetailsPage";
 import CommunityActivitiesPage from "../features/issues/pages/CommunityActivitiesPage";
 import CommunityChatPage from "../features/chat/pages/CommunityChatPage";
@@ -181,6 +182,17 @@ function AppRouter() {
             <ProtectedRoute>
                 <UserModeRoute>
                     <IssueFeedPage />
+                </UserModeRoute>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/map"
+          element={
+            <ProtectedRoute>
+                <UserModeRoute>
+                    <IssueMapPage />
                 </UserModeRoute>
             </ProtectedRoute>
           }

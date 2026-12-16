@@ -89,6 +89,8 @@ export const ApiEndpoints = {
     BASE: "/api/v1/issues",
     ROOT: "/",
     FEED: "/feed",
+    PUBLIC_MAP: "/public-map",
+    PUBLIC_STATS: "/public-stats",
     CATEGORIES: "/categories",
     COMMUNITY_ACTIVITIES: "/community-activities",
     MY_ISSUES: "/my-reports",

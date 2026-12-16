@@ -5,8 +5,6 @@ import {
   Users,
   LifeBuoy,
   CheckCircle2,
-  MapPin,
-  Calendar,
   Wrench,
   ArrowRight,
   RefreshCw,
@@ -18,6 +16,9 @@ import { switchMode } from "../features/auth/services/authService";
 import { useProviderOnboardingStore } from "../features/provider/store/providerOnboardingStore";
 import { ReportIssueModal } from "../features/issues/components/ReportIssueModal";
 import { IssueCard } from "../features/issues/components/IssueCard";
+import { HomepageMapPreview } from "../features/issues/components/home/HomepageMapPreview";
+import { HomepagePublicStats } from "../features/issues/components/home/HomepagePublicStats";
+import { FeaturedCommunityActivity } from "../features/issues/components/home/FeaturedCommunityActivity";
 import { LoadingState } from "../components/UI/LoadingState";
 import { ErrorState } from "../components/UI/ErrorState";
 import { getFeedIssues } from "../features/issues/services/issueService";
@@ -53,6 +54,7 @@ function HomePage() {
   const [recentIssues, setRecentIssues] = useState<Issue[]>([]);
   const [recentLoading, setRecentLoading] = useState(true);
   const [recentError, setRecentError] = useState("");
+  const [homeRefreshTrigger, setHomeRefreshTrigger] = useState(0);
 
   const fetchRecentIssues = useCallback(() => {
     setRecentLoading(true);
@@ -98,21 +100,13 @@ function HomePage() {
     { icon: CheckCircle2, title: "Track", desc: "Follow real-time status updates on your reports and see them resolved." },
   ];
 
-
-  const stats = [
-    { value: "1,240+", label: "Issues Reported", accent: false },
-    { value: "45", label: "Active Initiatives", accent: true },
-    { value: "5,800", label: "Civic Volunteers", accent: false },
-    { value: "88%", label: "Resolution Rate", accent: true },
-  ];
-
   const clearDraft = useProviderOnboardingStore(
     state => state.clearDraft
   );
 
   return (
     <MainLayout>
-      <main className="mx-auto max-w-7xl px-6 py-10 space-y-16">
+      <div className="mx-auto max-w-7xl px-6 py-10 space-y-16">
         {/* Success Alert if newly created */}
         {recentReportedIssue && (
           <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 p-4 shadow-xs">
@@ -224,94 +218,16 @@ function HomePage() {
           )}
         </section>
 
-        {/* Explore Neighborhood */}
-        <section className="relative overflow-hidden rounded-xl bg-white shadow-sm">
-          {/* OVERLAY: Absolute container for the glassy blur */}
-          <div className="absolute inset-0 z-10 flex items-center justify-center bg-white/40 backdrop-blur-[3px]">
-            <span className="text-3xl font-bold text-slate-800 drop-shadow-sm">
-              Coming Soon...
-            </span>
-          </div>
+        {/* Explore Your Neighbourhood */}
+        <HomepageMapPreview refreshTrigger={homeRefreshTrigger} />
+      </div>
 
-          {/* CONTENT WRAPPER: Grid layout moved here, disabled interactions */}
-          <div className="pointer-events-none grid select-none gap-6 p-6 md:grid-cols-2 md:items-center">
-            <div>
-              <h2 className="text-2xl font-semibold">Explore Your Neighborhood</h2>
-              <p className="mt-2 max-w-md text-sm text-slate-600">
-                View a real-time heatmap of reports and community initiatives near you.
-                Filter by urgency, status, or category to see how JanFix is making an impact.
-              </p>
-              <Link to="/map" className="mt-4 inline-block rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">
-                View Full Map
-              </Link>
-            </div>
+      {/* Live Public Civic Statistics */}
+      <HomepagePublicStats refreshTrigger={homeRefreshTrigger} />
 
-            <img
-              src="https://images.unsplash.com/photo-1524661135-423995f22d0b?w=800&h=500&fit=crop"
-              alt="Neighborhood map"
-              className="h-56 w-full rounded-lg object-cover"
-            />
-          </div>
-        </section>
-      </main>
-
-      {/* Stats */}
-      <section className="bg-slate-900 py-10 text-white">
-        <div className="mx-auto grid max-w-7xl grid-cols-2 gap-6 px-6 text-center md:grid-cols-4">
-          {stats.map((s) => (
-            <div key={s.label}>
-              <div className={`text-3xl font-bold ${s.accent ? "text-emerald-400" : ""}`}>
-                {s.value}
-              </div>
-              <div className="mt-1 text-xs uppercase tracking-wider text-slate-300">
-                {s.label}
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <main className="mx-auto max-w-7xl px-6 py-16 space-y-16">
-        {/* Featured Initiative */}
-        <section className="relative">
-          {/* OVERLAY: Absolute container for the glassy blur */}
-          <div className="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-white/40 backdrop-blur-[3px]">
-            <span className="text-3xl font-bold text-slate-800 drop-shadow-sm">
-              Coming Soon...
-            </span>
-          </div>
-
-          {/* ORIGINAL CONTENT (disabled interactions and blurred by overlay) */}
-          <div className="pointer-events-none select-none">
-            <h2 className="text-2xl font-semibold">Featured Initiative</h2>
-            <div className="mt-6 grid overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm md:grid-cols-2">
-              <img
-                src="https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800&h=600&fit=crop"
-                alt="Beach cleanup"
-                className="h-full w-full object-cover"
-              />
-              <div className="p-6">
-                <span className="inline-block rounded-full bg-blue-100 px-3 py-1 text-xs font-medium uppercase tracking-wide text-blue-700">
-                  Upcoming Event
-                </span>
-                <h3 className="mt-3 text-xl font-semibold">Fort Kochi Beach Cleanup Drive</h3>
-                <p className="mt-2 flex items-center gap-2 text-sm text-slate-500">
-                  <Calendar className="h-4 w-4" /> Jan 24, 2026 • 07:00 AM
-                </p>
-                <p className="mt-1 flex items-center gap-2 text-sm text-slate-500">
-                  <MapPin className="h-4 w-4" /> Vasco da Gama Square, Fort Kochi
-                </p>
-                <p className="mt-3 text-sm text-slate-600">
-                  Join over 200 volunteers to restore the beauty of our heritage beach.
-                  Cleanup gear and refreshments will be provided to all participants.
-                </p>
-                <button className="mt-5 inline-flex items-center gap-2 rounded-md bg-emerald-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-600">
-                  Join Activity <ArrowRight className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
+      <div className="mx-auto max-w-7xl px-6 py-16 space-y-16">
+        {/* Featured Community Activity */}
+        <FeaturedCommunityActivity refreshTrigger={homeRefreshTrigger} />
 
         {/* Become a Service Provider CTA */}
         <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 p-8 text-white shadow-lg md:p-12">
@@ -382,7 +298,7 @@ function HomePage() {
             )}
           </div>
         </section>
-      </main>
+      </div>
 
       {/* Report Issue Modal */}
       {isReportModalOpen && (
@@ -392,6 +308,7 @@ function HomePage() {
           onSuccess={(created) => {
             setRecentReportedIssue(created);
             fetchRecentIssues();
+            setHomeRefreshTrigger((prev) => prev + 1);
           }}
         />
       )}
