@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ProposalFundingType } from "../../../domain/enums/ProposalFundingType.ts";
 
 const budgetItemInputSchema = z.object({
     heading: z
@@ -43,20 +44,71 @@ const roadmapItemInputSchema = z.object({
     order: z.coerce.number().optional(),
 });
 
-const ngoDetailsInputSchema = z.object({
-    requiresFunding: z.boolean({
-        error: "Please specify whether funding is required",
-    }),
-    participationMode: z.enum(["TEAM_ONLY", "OPEN_COMMUNITY"], {
-        error: "Participation mode must be TEAM_ONLY or OPEN_COMMUNITY",
-    }),
-    expectedParticipants: z.coerce.number().int().positive("Expected participants must be a positive integer").optional(),
-    requiresCommunityChat: z.boolean({
-        error: "Please specify whether community chat is requested",
-    }),
-});
+const ngoDetailsInputSchema = z
+    .object({
+        requiresFunding: z.boolean({
+            error: "Please specify whether funding is required",
+        }),
+        participationMode: z.enum(["TEAM_ONLY", "OPEN_COMMUNITY"], {
+            error: "Participation mode must be TEAM_ONLY or OPEN_COMMUNITY",
+        }),
+        expectedParticipants: z.unknown().optional(),
+        requiresCommunityChat: z.boolean({
+            error: "Please specify whether community chat is requested",
+        }),
+    })
+    .transform((data, ctx) => {
+        if (data.participationMode === "TEAM_ONLY") {
+            return {
+                requiresFunding: data.requiresFunding,
+                participationMode: data.participationMode,
+                expectedParticipants: undefined,
+                requiresCommunityChat: data.requiresCommunityChat,
+            };
+        }
 
-export const submitProposalSchema = z.object({
+        if (
+            data.expectedParticipants === undefined ||
+            data.expectedParticipants === null ||
+            data.expectedParticipants === ""
+        ) {
+            return {
+                requiresFunding: data.requiresFunding,
+                participationMode: data.participationMode,
+                expectedParticipants: undefined,
+                requiresCommunityChat: data.requiresCommunityChat,
+            };
+        }
+
+        const parsed = z.coerce
+            .number()
+            .int("Expected participants must be a positive integer")
+            .positive("Expected participants must be a positive integer")
+            .safeParse(data.expectedParticipants);
+
+        if (!parsed.success) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message:
+                    parsed.error.issues[0]?.message ||
+                    "Expected participants must be a positive integer",
+                path: ["expectedParticipants"],
+            });
+            return z.NEVER;
+        }
+
+        return {
+            requiresFunding: data.requiresFunding,
+            participationMode: data.participationMode,
+            expectedParticipants: parsed.data,
+            requiresCommunityChat: data.requiresCommunityChat,
+        };
+    });
+
+const proposalBaseSchema = z.object({
+    fundingType: z
+        .enum([ProposalFundingType.COMMUNITY_FUNDING, ProposalFundingType.NGO_OWN_FUNDING])
+        .optional(),
     estimatedTeamSize: z
         .coerce
         .number()
@@ -66,14 +118,48 @@ export const submitProposalSchema = z.object({
         .coerce
         .number()
         .positive("Duration must be greater than 0 hours"),
-    budgetItems: z
-        .array(budgetItemInputSchema)
-        .min(1, "At least one budget item is required"),
+    budgetItems: z.array(budgetItemInputSchema),
     executionRoadmap: z
         .array(roadmapItemInputSchema)
         .min(1, "At least one roadmap item is required"),
     ngoDetails: ngoDetailsInputSchema.optional(),
 });
 
-export const updateProposalSchema = submitProposalSchema.partial();
+function isExplicitlySelfFunded(data: {
+    fundingType?: ProposalFundingType | undefined;
+    ngoDetails?: { requiresFunding?: boolean } | undefined;
+}): boolean {
+    return (
+        data.fundingType === ProposalFundingType.NGO_OWN_FUNDING ||
+        (data.fundingType !== ProposalFundingType.COMMUNITY_FUNDING &&
+            data.ngoDetails?.requiresFunding === false)
+    );
+}
+
+export const submitProposalSchema = proposalBaseSchema.superRefine((data, ctx) => {
+    if (!isExplicitlySelfFunded(data) && data.budgetItems.length === 0) {
+        ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "At least one budget item is required",
+            path: ["budgetItems"],
+        });
+    }
+});
+
+export const updateProposalSchema = proposalBaseSchema.partial().superRefine((data, ctx) => {
+    if (data.budgetItems !== undefined && data.budgetItems.length === 0) {
+        const explicitlySelfFunded = isExplicitlySelfFunded(data);
+        const explicitlyRequiresBudget =
+            data.fundingType === ProposalFundingType.COMMUNITY_FUNDING ||
+            data.ngoDetails?.requiresFunding === true;
+
+        if (!explicitlySelfFunded && explicitlyRequiresBudget) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: "At least one budget item is required",
+                path: ["budgetItems"],
+            });
+        }
+    }
+});
 

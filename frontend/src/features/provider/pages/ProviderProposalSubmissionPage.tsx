@@ -80,6 +80,10 @@ export const ProviderProposalSubmissionPage: React.FC = () => {
     },
   });
 
+  useEffect(() => {
+    setValue("isNgo", isNgo);
+  }, [isNgo, setValue]);
+
   // Calculate deadline remaining
   const proposalDeadline = issue?.proposalDeadlineAt
     ? new Date(issue.proposalDeadlineAt)
