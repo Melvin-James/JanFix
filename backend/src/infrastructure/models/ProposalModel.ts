@@ -189,8 +189,25 @@ const proposalSchema = new Schema<ProposalDocument>(
             type: [budgetItemSchema],
             validate: {
                 validator: function (this: unknown, val: BudgetItemSubdocument[]) {
-                    type DocLike = { fundingType?: ProposalFundingType; _doc?: { fundingType?: ProposalFundingType } };
-                    const self = this as (DocLike & { ownerDocument?: () => DocLike });
+                    type UpdatePayload = {
+                        fundingType?: ProposalFundingType;
+                        $set?: { fundingType?: ProposalFundingType };
+                    };
+                    type DocLike = {
+                        fundingType?: ProposalFundingType;
+                        _doc?: { fundingType?: ProposalFundingType };
+                        ownerDocument?: () => DocLike;
+                        getUpdate?: () => UpdatePayload | null;
+                    };
+                    const self = this as DocLike;
+                    // On Query updates (findByIdAndUpdate with runValidators: true), `this` is the Mongoose Query rather than a Document.
+                    if (typeof self?.getUpdate === "function") {
+                        const rawUpdate = self.getUpdate();
+                        const fTypeFromUpdate = rawUpdate?.fundingType ?? rawUpdate?.$set?.fundingType;
+                        if (fTypeFromUpdate === ProposalFundingType.NGO_OWN_FUNDING) {
+                            return true;
+                        }
+                    }
                     const doc = typeof self?.ownerDocument === "function" ? self.ownerDocument() : self;
                     const fType = doc?.fundingType ?? doc?._doc?.fundingType;
                     if (fType === ProposalFundingType.NGO_OWN_FUNDING) {

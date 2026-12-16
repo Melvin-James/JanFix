@@ -106,7 +106,7 @@ export const proposalFormSchema = z
     isNgo: z.boolean().optional(),
     requiresFunding: z.boolean().optional(),
     participationMode: z.enum(["TEAM_ONLY", "OPEN_COMMUNITY"]).optional(),
-    expectedParticipants: z.number().int().positive().optional(),
+    expectedParticipants: z.union([z.number(), z.nan()]).optional(),
     requiresCommunityChat: z.boolean().optional(),
   })
   .superRefine((data, ctx) => {

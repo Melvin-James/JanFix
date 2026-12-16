@@ -83,7 +83,10 @@ export const NgoProposalFieldsSection: React.FC<NgoProposalFieldsSectionProps> =
             <button
               type="button"
               disabled={isReadOnly}
-              onClick={() => setValue("participationMode", "TEAM_ONLY", { shouldValidate: true })}
+              onClick={() => {
+                setValue("participationMode", "TEAM_ONLY", { shouldValidate: true });
+                setValue("expectedParticipants", undefined, { shouldValidate: false });
+              }}
               className={`p-4 rounded-xl text-left border transition-all cursor-pointer disabled:cursor-not-allowed ${
                 participationMode === "TEAM_ONLY"
                   ? "bg-white border-indigo-600 ring-2 ring-indigo-500/20 shadow-xs"
