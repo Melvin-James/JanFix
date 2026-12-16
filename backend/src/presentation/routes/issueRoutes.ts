@@ -17,6 +17,10 @@ import { GetUserIssuesUseCase } from "../../application/use-cases/issue/GetUserI
 import { GetCategoriesUseCase } from "../../application/use-cases/category/GetCategoriesUseCase.ts";
 
 import { GetFeedIssuesUseCase } from "../../application/use-cases/issue/GetFeedIssuesUseCase.ts";
+import { GetPublicMapIssuesUseCase } from "../../application/use-cases/issue/GetPublicMapIssuesUseCase.ts";
+import { GetPublicStatsUseCase } from "../../application/use-cases/issue/GetPublicStatsUseCase.ts";
+import { PublicIssueRepository } from "../../infrastructure/repositories/PublicIssueRepository.ts";
+import { PublicIssueController } from "../controllers/issue/PublicIssueController.ts";
 
 import { IssueController } from "../controllers/issue/IssueController.ts";
 import { donationController } from "./donationRoutes.ts";
@@ -94,6 +98,14 @@ const getCategoriesUseCase = new GetCategoriesUseCase(categoryRepository);
 
 const getFeedIssuesUseCase = new GetFeedIssuesUseCase(issueRepository, storageService);
 
+const publicIssueRepository = new PublicIssueRepository();
+const getPublicMapIssuesUseCase = new GetPublicMapIssuesUseCase(publicIssueRepository);
+const getPublicStatsUseCase = new GetPublicStatsUseCase(publicIssueRepository);
+const publicIssueController = new PublicIssueController(
+    getPublicMapIssuesUseCase,
+    getPublicStatsUseCase
+);
+
 const issueVoteRepository = new IssueVoteRepository();
 
 const addIssueUpvoteUseCase = new AddIssueUpvoteUseCase(
@@ -161,6 +173,10 @@ const issueController = new IssueController(
 // Public / Feed endpoints (with optional auth for personal visibility rules)
 // Get active categories for reporting/filtering issues
 router.get(ApiEndpoints.ISSUES.CATEGORIES, authenticate, issueController.getActiveCategories);
+
+// Public citizen map & aggregate statistics (strictly PUBLIC, non-rejected issues, USER mode only)
+router.get(ApiEndpoints.ISSUES.PUBLIC_MAP, authenticate, requireActiveMode("USER"), searchRateLimit, publicIssueController.getPublicMapIssues);
+router.get(ApiEndpoints.ISSUES.PUBLIC_STATS, authenticate, requireActiveMode("USER"), searchRateLimit, publicIssueController.getPublicStats);
 
 // Get community issues feed / recent issues (rate-limited search & filter)
 router.get(ApiEndpoints.ISSUES.ROOT, authenticate, requireActiveMode("USER"), searchRateLimit, issueController.getFeedIssues);

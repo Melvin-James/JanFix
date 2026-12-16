@@ -15,6 +15,10 @@ import type {
   CommunityActivityStatusResponse,
   PrivateIssueMemberItem,
   PrivateIssueAutocompleteUser,
+  PublicMapIssuesParams,
+  PublicMapIssuesResponse,
+  PublicIssueStats,
+  PublicIssueStatsResponse,
 } from "../types/issue";
 import type { Category } from "../../admin/types/Category";
 
@@ -173,6 +177,23 @@ export const addPrivateIssueMembers = async (
     alreadyMemberUserIds: string[];
   }>(`/private-issues/${issueId}/members`, { userIds });
   return response.data;
+};
+
+export const getPublicMapIssues = async (
+  params?: PublicMapIssuesParams
+): Promise<PublicMapIssuesResponse> => {
+  const response = await axiosInstance.get<PublicMapIssuesResponse>(
+    "/issues/public-map",
+    { params }
+  );
+  return response.data;
+};
+
+export const getPublicIssueStats = async (): Promise<PublicIssueStats> => {
+  const response = await axiosInstance.get<PublicIssueStatsResponse>(
+    "/issues/public-stats"
+  );
+  return response.data.stats;
 };
 
 
