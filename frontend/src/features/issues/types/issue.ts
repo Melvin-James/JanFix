@@ -396,3 +396,59 @@ export interface IssueFilters {
   status?: IssueStatus | "ALL";
   search?: string;
 }
+
+export type PublicMapStatusGroup = "REPORTED" | "VERIFIED" | "IN_PROGRESS" | "RESOLVED";
+
+export interface PublicMapIssueLocation {
+  coordinates: Coordinates;
+  locality?: string;
+  city?: string;
+}
+
+export interface PublicMapIssue {
+  id: string;
+  title: string;
+  categoryId: string;
+  categoryName: string;
+  status: IssueStatus;
+  location: PublicMapIssueLocation;
+  isCommunityIssue?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface PublicMapSummary {
+  total: number;
+  reported: number;
+  verified: number;
+  inProgress: number;
+  resolved: number;
+}
+
+export interface PublicMapIssuesParams {
+  limit?: number;
+  statusGroup?: PublicMapStatusGroup | "ALL";
+  category?: string;
+}
+
+export interface PublicMapIssuesResponse {
+  success: boolean;
+  issues: PublicMapIssue[];
+  summary: PublicMapSummary;
+  totalMatching: number;
+}
+
+export interface PublicIssueStats {
+  publicIssuesReported: number;
+  reportedCount: number;
+  verifiedCount: number;
+  inProgressCount: number;
+  resolvedCount: number;
+  communityActivitiesCount: number;
+  mappableIssuesCount: number;
+}
+
+export interface PublicIssueStatsResponse {
+  success: boolean;
+  stats: PublicIssueStats;
+}

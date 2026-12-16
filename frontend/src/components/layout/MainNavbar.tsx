@@ -31,6 +31,7 @@ function MainNavbar({ onToggleSidebar, sidebarOpen = false }: MainNavbarProps) {
   const isFeed =
     location.pathname.startsWith("/feed") ||
     location.pathname.startsWith("/issues");
+  const isMap = location.pathname.startsWith("/map");
   const isCommunity =
     location.pathname.startsWith("/community") ||
     location.pathname.startsWith("/community-activities");
@@ -192,7 +193,14 @@ function MainNavbar({ onToggleSidebar, sidebarOpen = false }: MainNavbarProps) {
             </Link>
           </li>
           <li>
-            <Link to="/map" className="hover:text-slate-900 transition-colors">
+            <Link
+              to="/map"
+              className={
+                isMap
+                  ? "text-blue-600 font-semibold"
+                  : "hover:text-slate-900 transition-colors"
+              }
+            >
               Map
             </Link>
           </li>
@@ -240,7 +248,11 @@ function MainNavbar({ onToggleSidebar, sidebarOpen = false }: MainNavbarProps) {
               <Link
                 to="/map"
                 onClick={() => setMobileNavOpen(false)}
-                className="rounded-lg px-4 py-3 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                className={`rounded-lg px-4 py-3 text-sm font-medium ${
+                  isMap
+                    ? "bg-blue-50 text-blue-700"
+                    : "text-slate-600 hover:bg-slate-50"
+                }`}
               >
                 Map
               </Link>
