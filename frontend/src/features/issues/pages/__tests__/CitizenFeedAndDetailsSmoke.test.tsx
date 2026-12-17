@@ -8,13 +8,12 @@ import * as issueService from "../../services/issueService";
 import { useAuthStore } from "../../../../store/authStore";
 import type { Issue } from "../../types/issue";
 
-vi.mock("@vis.gl/react-google-maps", () => ({
-  APIProvider: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  Map: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  AdvancedMarker: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  Pin: () => <div />,
-  useApiIsLoaded: () => true,
-  useMap: () => null,
+vi.mock("react-leaflet", () => ({
+  MapContainer: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  TileLayer: () => <div />,
+  Marker: () => <div />,
+  useMap: () => ({ setView: vi.fn(), getZoom: () => 15, invalidateSize: vi.fn() }),
+  useMapEvents: () => ({}),
 }));
 
 vi.mock("../../services/issueService", async (importOriginal) => {
@@ -70,7 +69,7 @@ const sampleIssue: Issue = {
 describe("Citizen IssueFeedPage & IssueDetailsPage Smoke Checks", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv("VITE_GOOGLE_MAPS_API_KEY", "test-maps-api-key");
+    vi.stubEnv("VITE_GEOAPIFY_API_KEY", "test-geoapify-api-key");
     useAuthStore.setState({
       user: {
         id: "u-1",

@@ -2,15 +2,13 @@ import AppRouter from "./routes/AppRouter";
 
 import AuthInitializer from "./app/AuthInitializer";
 
-import GoogleMapsProvider from "./app/GoogleMapsProvider";
-
 import { Toaster } from "react-hot-toast";
 
 function App() {
 
   return (
 
-    <GoogleMapsProvider>
+    <>
 
       <Toaster
         position="top-center"
@@ -28,7 +26,7 @@ function App() {
 
       <AppRouter />
 
-    </GoogleMapsProvider>
+    </>
   );
 }
 

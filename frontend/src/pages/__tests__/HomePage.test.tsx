@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useCallback, type ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -8,38 +8,43 @@ import * as issueService from "../../features/issues/services/issueService";
 import { useAuthStore } from "../../store/authStore";
 import type { Issue } from "../../features/issues/types/issue";
 
-vi.mock("@vis.gl/react-google-maps", () => {
+vi.mock("react-leaflet", () => {
   const mockMapInstance = {
     panTo: vi.fn(),
-    setZoom: vi.fn(),
+    setView: vi.fn(),
     getZoom: () => 15,
     fitBounds: vi.fn(),
+    getSize: () => ({ x: 640, y: 360 }),
+    invalidateSize: vi.fn(),
   };
 
+  function MockMarker({
+    icon,
+  }: {
+    icon?: { options?: { html?: HTMLElement | string } };
+  }) {
+    const setHostRef = useCallback(
+      (host: HTMLDivElement | null) => {
+        const html = icon?.options?.html;
+        if (!host || !(html instanceof HTMLElement)) return;
+        if (html.parentNode !== host) {
+          host.appendChild(html);
+        }
+      },
+      [icon]
+    );
+
+    return <div data-testid="home-mock-marker" ref={setHostRef} />;
+  }
+
   return {
-    APIProvider: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-    Map: ({ children }: { children: ReactNode }) => (
-      <div data-testid="home-mock-google-map">{children}</div>
+    MapContainer: ({ children }: { children: ReactNode }) => (
+      <div data-testid="home-mock-leaflet-map">{children}</div>
     ),
-    AdvancedMarker: ({
-      children,
-      onClick,
-    }: {
-      children: ReactNode;
-      onClick?: () => void;
-    }) => (
-      <div
-        data-testid="home-mock-marker"
-        onClick={(e) => {
-          e.stopPropagation();
-          onClick?.();
-        }}
-      >
-        {children}
-      </div>
-    ),
-    useApiIsLoaded: () => true,
+    TileLayer: () => <div data-testid="home-mock-tile-layer" />,
+    Marker: MockMarker,
     useMap: () => mockMapInstance,
+    useMapEvents: () => mockMapInstance,
   };
 });
 
@@ -111,7 +116,7 @@ const sampleActivity: Issue = {
 describe("HomePage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv("VITE_GOOGLE_MAPS_API_KEY", "test-maps-api-key");
+    vi.stubEnv("VITE_GEOAPIFY_API_KEY", "test-geoapify-api-key");
     useAuthStore.setState({
       user: {
         id: "u-1",
@@ -208,7 +213,7 @@ describe("HomePage", () => {
     expect(screen.getByRole("link", { name: /View Full Map/i })).toHaveAttribute("href", "/map");
 
     await user.click(
-      screen.getByRole("button", {
+      await screen.findByRole("button", {
         name: /Select issue: Flooded Culvert, status Planned/i,
       })
     );
