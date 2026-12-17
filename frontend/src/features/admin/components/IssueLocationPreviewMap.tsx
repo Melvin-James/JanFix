@@ -1,7 +1,13 @@
 /// <reference types="@types/google.maps" />
-import React from "react";
-import { APIProvider, Map, AdvancedMarker, Pin } from "@vis.gl/react-google-maps";
+import React, { useId } from "react";
+import { Map, AdvancedMarker, Pin } from "@vis.gl/react-google-maps";
 import { MapPin, AlertCircle } from "lucide-react";
+import {
+  GOOGLE_MAPS_AUTH_FAILURE_NOTICE,
+  GOOGLE_MAPS_LOAD_ERROR_NOTICE,
+  getGoogleMapsConfig,
+} from "../../issues/config/googleMaps";
+import { useGoogleMapsStatus } from "../../../app/googleMapsContext";
 
 interface IssueLocationPreviewMapProps {
   coordinates?: {
@@ -17,11 +23,10 @@ export const IssueLocationPreviewMap: React.FC<IssueLocationPreviewMapProps> = (
   address,
   className = "h-48 w-full rounded-lg overflow-hidden border border-slate-200",
 }) => {
-  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "";
-  const mapId =
-    import.meta.env.VITE_GOOGLE_MAPS_MAP_ID ||
-    import.meta.env.VITE_GOOGLE_MAPS_ID ||
-    "";
+  const { apiKey, mapId } = getGoogleMapsConfig();
+  const { hasAuthFailure, authFailureMessage, hasLoadError, loadErrorMessage } =
+    useGoogleMapsStatus();
+  const mapElementId = useId();
 
   const hasValidCoordinates =
     coordinates &&
@@ -32,7 +37,15 @@ export const IssueLocationPreviewMap: React.FC<IssueLocationPreviewMapProps> = (
     coordinates.latitude !== 0 &&
     coordinates.longitude !== 0;
 
-  if (!apiKey || !hasValidCoordinates) {
+  if (!apiKey || !hasValidCoordinates || hasAuthFailure || hasLoadError) {
+    const diagnosticMessage = !apiKey
+      ? "Map preview requires VITE_GOOGLE_MAPS_API_KEY"
+      : hasAuthFailure
+      ? authFailureMessage || GOOGLE_MAPS_AUTH_FAILURE_NOTICE
+      : hasLoadError
+      ? loadErrorMessage || GOOGLE_MAPS_LOAD_ERROR_NOTICE
+      : null;
+
     return (
       <div
         className={`${className} flex flex-col items-center justify-center bg-slate-50 p-4 text-center text-slate-500`}
@@ -46,9 +59,10 @@ export const IssueLocationPreviewMap: React.FC<IssueLocationPreviewMapProps> = (
             Exact map pin not recorded for this issue.
           </p>
         )}
-        {!apiKey && hasValidCoordinates && (
+        {hasValidCoordinates && diagnosticMessage && (
           <p className="text-xs text-amber-600 mt-1 flex items-center gap-1">
-            <AlertCircle className="h-3.5 w-3.5" /> Map preview requires VITE_GOOGLE_MAPS_API_KEY
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />{" "}
+            <span>{diagnosticMessage}</span>
           </p>
         )}
       </div>
@@ -62,23 +76,22 @@ export const IssueLocationPreviewMap: React.FC<IssueLocationPreviewMapProps> = (
 
   return (
     <div className={className}>
-      <APIProvider apiKey={apiKey} libraries={["marker"]}>
-        <Map
-          defaultCenter={center}
-          defaultZoom={15}
-          mapId={mapId || undefined}
-          gestureHandling="cooperative"
-          disableDefaultUI={false}
-          zoomControl={true}
-          mapTypeControl={false}
-          streetViewControl={false}
-          className="h-full w-full"
-        >
-          <AdvancedMarker position={center} title={address || "Issue Location"}>
-            <Pin background="#E11D48" glyphColor="#FFFFFF" borderColor="#9F1239" />
-          </AdvancedMarker>
-        </Map>
-      </APIProvider>
+      <Map
+        id={mapElementId}
+        defaultCenter={center}
+        defaultZoom={15}
+        mapId={mapId || undefined}
+        gestureHandling="cooperative"
+        disableDefaultUI={false}
+        zoomControl={true}
+        mapTypeControl={false}
+        streetViewControl={false}
+        className="h-full w-full"
+      >
+        <AdvancedMarker position={center} title={address || "Issue Location"}>
+          <Pin background="#E11D48" glyphColor="#FFFFFF" borderColor="#9F1239" />
+        </AdvancedMarker>
+      </Map>
     </div>
   );
 };
