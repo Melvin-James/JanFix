@@ -1,7 +1,6 @@
 /// <reference types="@types/google.maps" />
 import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import {
-  APIProvider,
   Map as GoogleMap,
   useApiIsLoaded,
   useMap,
@@ -11,8 +10,11 @@ import type { PublicMapIssue } from "../../types/issue";
 import {
   DEFAULT_MAP_CENTER,
   DEFAULT_MAP_ZOOM,
+  GOOGLE_MAPS_AUTH_FAILURE_NOTICE,
+  GOOGLE_MAPS_LOAD_ERROR_NOTICE,
   getGoogleMapsConfig,
 } from "../../config/googleMaps";
+import { useGoogleMapsStatus } from "../../../../app/googleMapsContext";
 import { isPublicMapStatus } from "../../utils/issueStatusPresentation";
 import {
   clusterPublicMapIssues,
@@ -254,6 +256,8 @@ export const IssueMap: React.FC<IssueMapProps> = ({
   className = "",
 }) => {
   const { apiKey, mapId } = getGoogleMapsConfig();
+  const { hasAuthFailure, authFailureMessage, hasLoadError, loadErrorMessage } =
+    useGoogleMapsStatus();
   const [zoom, setZoom] = useState<number>(DEFAULT_MAP_ZOOM);
 
   // Enforce public status + valid coordinates client-side as defense-in-depth
@@ -289,9 +293,16 @@ export const IssueMap: React.FC<IssueMapProps> = ({
       ? "h-72 sm:h-80 lg:h-[360px]"
       : "h-[52vh] min-h-[340px] lg:h-[600px]";
 
-  if (!apiKey) {
+  if (!apiKey || hasAuthFailure || hasLoadError) {
+    const unavailableMessage = !apiKey
+      ? "Google Maps API key is not configured (VITE_GOOGLE_MAPS_API_KEY)."
+      : hasAuthFailure
+      ? authFailureMessage || GOOGLE_MAPS_AUTH_FAILURE_NOTICE
+      : loadErrorMessage || GOOGLE_MAPS_LOAD_ERROR_NOTICE;
+
     return (
       <div
+        role="alert"
         className={`relative flex flex-col items-center justify-center rounded-xl border border-amber-200 bg-amber-50/70 p-6 text-center ${heightClass} ${className}`.trim()}
       >
         <AlertCircle className="h-8 w-8 text-amber-600 mb-2" aria-hidden="true" />
@@ -299,7 +310,13 @@ export const IssueMap: React.FC<IssueMapProps> = ({
           Interactive Map Unavailable
         </h3>
         <p className="mt-1 max-w-md text-xs text-slate-600">
-          Google Maps API key is not configured (<code>VITE_GOOGLE_MAPS_API_KEY</code>).
+          {!apiKey ? (
+            <>
+              Google Maps API key is not configured (<code>VITE_GOOGLE_MAPS_API_KEY</code>).
+            </>
+          ) : (
+            unavailableMessage
+          )}
           {mappableIssues.length > 0
             ? ` ${mappableIssues.length} public civic ${
                 mappableIssues.length === 1 ? "issue is" : "issues are"
@@ -314,19 +331,17 @@ export const IssueMap: React.FC<IssueMapProps> = ({
     <div
       className={`relative overflow-hidden rounded-xl border border-slate-200 bg-slate-100 shadow-xs ${heightClass} ${className}`.trim()}
     >
-      <APIProvider apiKey={apiKey} libraries={["marker"]} region="IN">
-        <MapViewportAndMarkers
-          mappableIssues={mappableIssues}
-          selectedIssueId={selectedIssueId}
-          onSelectIssue={onSelectIssue}
-          mode={mode}
-          mapElementId={mapElementId}
-          mapId={mapId}
-          enableClustering={true}
-          zoom={zoom}
-          onZoomLevelChange={setZoom}
-        />
-      </APIProvider>
+      <MapViewportAndMarkers
+        mappableIssues={mappableIssues}
+        selectedIssueId={selectedIssueId}
+        onSelectIssue={onSelectIssue}
+        mode={mode}
+        mapElementId={mapElementId}
+        mapId={mapId}
+        enableClustering={true}
+        zoom={zoom}
+        onZoomLevelChange={setZoom}
+      />
 
       {/* Loading indicator */}
       {loading && (
