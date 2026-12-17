@@ -1,7 +1,6 @@
 /// <reference types="@types/google.maps" />
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
-  APIProvider,
   Map,
   AdvancedMarker,
   Pin,
@@ -21,6 +20,15 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import type { IssueLocation, Coordinates } from "../types/issue";
+import {
+  DEFAULT_MAP_CENTER,
+  DEFAULT_MAP_ZOOM,
+  GOOGLE_MAPS_AUTH_FAILURE_NOTICE,
+  GOOGLE_MAPS_LOAD_ERROR_NOTICE,
+  getGoogleMapsConfig,
+  registerGoogleMapsAuthFailureListener,
+} from "../config/googleMaps";
+import { useGoogleMapsStatus } from "../../../app/googleMapsContext";
 
 export interface IssueLocationPickerProps {
   value: IssueLocation | null;
@@ -29,11 +37,8 @@ export interface IssueLocationPickerProps {
   error?: string;
 }
 
-const DEFAULT_CENTER: google.maps.LatLngLiteral = {
-  lat: 9.9312,
-  lng: 76.2673, // Kochi, Kerala
-};
-const DEFAULT_ZOOM = 12;
+const DEFAULT_CENTER: google.maps.LatLngLiteral = DEFAULT_MAP_CENTER;
+const DEFAULT_ZOOM = DEFAULT_MAP_ZOOM;
 
 interface RawAddressComponent {
   longText?: string;
@@ -107,6 +112,8 @@ function LocationPickerInternal({
   const isApiLoaded = useApiIsLoaded();
   const placesLib = useMapsLibrary("places");
   const geocodingLib = useMapsLibrary("geocoding");
+  const mapsStatus = useGoogleMapsStatus();
+  const [localAuthFailure, setLocalAuthFailure] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState(value?.address ?? "");
   const [isConfirmed, setIsConfirmed] = useState(Boolean(value));
@@ -153,22 +160,20 @@ function LocationPickerInternal({
     };
   }, []);
 
-  // Listen for Google Maps global auth failure
+  // Fallback listener only when rendered standalone without GoogleMapsProvider (e.g. isolated tests).
   useEffect(() => {
-    const w = window as unknown as { gm_authFailure?: () => void };
-    const prevAuthFailure = w.gm_authFailure;
-    w.gm_authFailure = () => {
-      console.error("Google Maps authentication failure (gm_authFailure).");
-      setStatusNotice({
-        type: "warning",
-        message:
-          "Google Maps could not authenticate. Features may be limited if Cloud Billing is unlinked or key restrictions apply.",
-      });
-    };
-    return () => {
-      w.gm_authFailure = prevAuthFailure;
-    };
-  }, []);
+    if (mapsStatus.isProviderMounted) {
+      return;
+    }
+    return registerGoogleMapsAuthFailureListener(() => {
+      setLocalAuthFailure(true);
+    });
+  }, [mapsStatus.isProviderMounted]);
+
+  const hasAuthFailure = mapsStatus.hasAuthFailure || localAuthFailure;
+  const authFailureNotice = hasAuthFailure
+    ? mapsStatus.authFailureMessage || GOOGLE_MAPS_AUTH_FAILURE_NOTICE
+    : null;
 
   // Initialize or reset autocomplete session token
   const getSessionToken = useCallback(() => {
@@ -271,7 +276,7 @@ function LocationPickerInternal({
         setStatusNotice({
           type: "info",
           message:
-            "Coordinates recorded. Street address lookup was limited by Google Maps service or billing settings.",
+            "Coordinates recorded, but street address lookup could not be completed. Check the browser console for Google Maps service errors if this persists.",
         });
       } finally {
         if (currentSeq === geocodeSeqRef.current) {
@@ -679,10 +684,20 @@ function LocationPickerInternal({
 
       {/* Interactive Google Map */}
       <div className="relative h-64 sm:h-72 w-full overflow-hidden rounded-lg border border-slate-300 shadow-inner bg-slate-100">
-        {!isApiLoaded && (
+        {!isApiLoaded && !mapsStatus.hasLoadError && (
           <div className="flex h-full w-full items-center justify-center gap-2 text-xs text-slate-500">
             <LoaderCircle size={16} className="animate-spin text-blue-600" />
             <span>Loading Google Map...</span>
+          </div>
+        )}
+
+        {!isApiLoaded && mapsStatus.hasLoadError && (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-amber-50 px-4 text-center text-xs text-amber-800">
+            <AlertTriangle size={18} className="shrink-0 text-amber-600" />
+            <p className="font-semibold">Google Map failed to load</p>
+            <p className="max-w-sm text-[11px] text-amber-700">
+              {mapsStatus.loadErrorMessage || GOOGLE_MAPS_LOAD_ERROR_NOTICE}
+            </p>
           </div>
         )}
 
@@ -777,6 +792,19 @@ function LocationPickerInternal({
       )}
 
       {/* Warnings & Notices */}
+      {authFailureNotice && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-800"
+        >
+          <AlertTriangle
+            size={14}
+            className="mt-0.5 shrink-0 text-amber-600"
+          />
+          <span>{authFailureNotice}</span>
+        </div>
+      )}
+
       {statusNotice && (
         <div
           className={`flex items-start gap-2 rounded-md p-2.5 text-xs ${
@@ -810,14 +838,10 @@ function LocationPickerInternal({
 }
 
 /**
- * Public IssueLocationPicker component with APIProvider context wrapper.
+ * Public IssueLocationPicker component consuming the shared application APIProvider.
  */
 export function IssueLocationPicker(props: IssueLocationPickerProps) {
-  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "";
-  const mapId =
-    import.meta.env.VITE_GOOGLE_MAPS_MAP_ID ||
-    import.meta.env.VITE_GOOGLE_MAPS_ID ||
-    "";
+  const { apiKey, mapId } = getGoogleMapsConfig();
 
   if (!apiKey) {
     return (
@@ -831,14 +855,6 @@ export function IssueLocationPicker(props: IssueLocationPickerProps) {
     );
   }
 
-  return (
-    <APIProvider
-      apiKey={apiKey}
-      libraries={["places", "marker", "geocoding"]}
-      region="IN"
-    >
-      <LocationPickerInternal {...props} mapId={mapId} />
-    </APIProvider>
-  );
+  return <LocationPickerInternal {...props} mapId={mapId} />;
 }
 export default IssueLocationPicker;
