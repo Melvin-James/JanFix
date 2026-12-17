@@ -10,3 +10,20 @@
     display: none;
   }
 }
+
+/* Custom Leaflet DivIcon reset so Tailwind status chips & SVG pins render without default white boxes */
+.janfix-leaflet-marker-wrapper {
+  background: transparent;
+  border: none;
+  width: max-content !important;
+  height: max-content !important;
+}
+
+.janfix-leaflet-pin-wrapper {
+  background: transparent;
+  border: none;
+}
+
+.leaflet-container a {
+  color: inherit;
+}

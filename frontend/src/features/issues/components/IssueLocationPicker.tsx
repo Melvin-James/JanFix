@@ -1,14 +1,6 @@
-/// <reference types="@types/google.maps" />
-import { useState, useEffect, useRef, useCallback } from "react";
-import {
-  Map,
-  AdvancedMarker,
-  Pin,
-  useMapsLibrary,
-  useMap,
-  useApiIsLoaded,
-  type MapMouseEvent,
-} from "@vis.gl/react-google-maps";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import type L from "leaflet";
+import { MapContainer, Marker, useMap, useMapEvents } from "react-leaflet";
 import {
   MapPin,
   Navigation,
@@ -21,14 +13,18 @@ import {
 } from "lucide-react";
 import type { IssueLocation, Coordinates } from "../types/issue";
 import {
-  DEFAULT_MAP_CENTER,
-  DEFAULT_MAP_ZOOM,
-  GOOGLE_MAPS_AUTH_FAILURE_NOTICE,
-  GOOGLE_MAPS_LOAD_ERROR_NOTICE,
-  getGoogleMapsConfig,
-  registerGoogleMapsAuthFailureListener,
-} from "../config/googleMaps";
-import { useGoogleMapsStatus } from "../../../app/googleMapsContext";
+  MAP_SEARCH_DEFAULTS,
+  MAP_TILE_ERROR_NOTICE,
+  getMapConfig,
+} from "../config/mapConfig";
+import {
+  GeocodingServiceError,
+  reverseGeocodeCoordinates,
+  searchLocations,
+  type LocationSearchResult,
+} from "../services/geocodingService";
+import { GeoapifyTileLayer } from "./map/GeoapifyTileLayer";
+import { createMapPinIcon } from "./map/leafletIcons";
 
 export interface IssueLocationPickerProps {
   value: IssueLocation | null;
@@ -37,83 +33,70 @@ export interface IssueLocationPickerProps {
   error?: string;
 }
 
-const DEFAULT_CENTER: google.maps.LatLngLiteral = DEFAULT_MAP_CENTER;
-const DEFAULT_ZOOM = DEFAULT_MAP_ZOOM;
+const pickerPinIcon = createMapPinIcon({
+  backgroundColor: "#2563eb",
+  borderColor: "#1d4ed8",
+  glyphColor: "#ffffff",
+  scale: 1.1,
+});
 
-interface RawAddressComponent {
-  longText?: string;
-  long_name?: string;
-  shortText?: string;
-  short_name?: string;
-  types: string[];
+function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException
+    ? err.name === "AbortError"
+    : typeof err === "object" &&
+        err !== null &&
+        "name" in err &&
+        (err as { name?: string }).name === "AbortError";
 }
 
-/**
- * Extracts and maps Google address components into the JanFix IssueLocation structure.
- * Missing components are strictly preserved as undefined without fabricating data.
- */
-function parseAddressComponents(
-  components?: RawAddressComponent[] | null
-): {
-  locality?: string;
-  city?: string;
-  state?: string;
-  postalCode?: string;
-} {
-  if (!components || !Array.isArray(components)) {
-    return {};
-  }
-
-  const findComponent = (types: string[]): string | undefined => {
-    const comp = components.find((c) =>
-      types.some((t) => c.types && c.types.includes(t))
-    );
-    const value = comp?.longText || comp?.long_name;
-    return value?.trim() || undefined;
-  };
-
-  const locality =
-    findComponent([
-      "sublocality_level_1",
-      "sublocality",
-      "locality",
-      "neighborhood",
-    ]) || undefined;
-
-  const city = findComponent(["locality", "postal_town"]) || undefined;
-
-  const state = findComponent(["administrative_area_level_1"]) || undefined;
-
-  const postalCode = findComponent(["postal_code"]) || undefined;
-
-  return {
-    locality,
-    city,
-    state,
-    postalCode,
-  };
+interface PickerMapControllerProps {
+  onMapClick: (lat: number, lng: number) => void;
+  onMapReady: (map: L.Map | null) => void;
 }
 
-interface SuggestionItem {
-  placeId: string;
-  mainText: string;
-  secondaryText: string;
-  fullText: string;
-  rawPrediction: google.maps.places.PlacePrediction;
+function PickerMapController({
+  onMapClick,
+  onMapReady,
+}: PickerMapControllerProps) {
+  const map = useMap();
+
+  useEffect(() => {
+    onMapReady(map);
+    const rafId = window.requestAnimationFrame(() => {
+      map.invalidateSize();
+    });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      onMapReady(null);
+    };
+  }, [map, onMapReady]);
+
+  useMapEvents({
+    click: (e) => {
+      onMapClick(e.latlng.lat, e.latlng.lng);
+    },
+  });
+
+  return null;
 }
 
 function LocationPickerInternal({
   value,
   onChange,
+  onResolutionChange,
   error,
-  mapId,
-}: IssueLocationPickerProps & { mapId: string }) {
-  const map = useMap("issue-location-map");
-  const isApiLoaded = useApiIsLoaded();
-  const placesLib = useMapsLibrary("places");
-  const geocodingLib = useMapsLibrary("geocoding");
-  const mapsStatus = useGoogleMapsStatus();
-  const [localAuthFailure, setLocalAuthFailure] = useState(false);
+  apiKey,
+  defaultCenter,
+  defaultZoom,
+}: IssueLocationPickerProps & {
+  apiKey: string;
+  defaultCenter: { lat: number; lng: number };
+  defaultZoom: number;
+}) {
+  const mapRef = useRef<L.Map | null>(null);
+  const handleMapReady = useCallback((map: L.Map | null) => {
+    mapRef.current = map;
+  }, []);
 
   const [searchQuery, setSearchQuery] = useState(value?.address ?? "");
   const [isConfirmed, setIsConfirmed] = useState(Boolean(value));
@@ -126,22 +109,24 @@ function LocationPickerInternal({
     }
   }
 
-  const [suggestions, setSuggestions] = useState<SuggestionItem[]>([]);
+  const [suggestions, setSuggestions] = useState<LocationSearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
 
   const [isDetectingGps, setIsDetectingGps] = useState(false);
   const [isGeocoding, setIsGeocoding] = useState(false);
+  const [hasTileError, setHasTileError] = useState(false);
   const [statusNotice, setStatusNotice] = useState<{
     type: "warning" | "error" | "info";
     message: string;
   } | null>(null);
 
   const geocodeSeqRef = useRef(0);
+  const searchSeqRef = useRef(0);
+  const geocodeAbortRef = useRef<AbortController | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
   const searchDebounceRef = useRef<number | null>(null);
-  const sessionTokenRef =
-    useRef<google.maps.places.AutocompleteSessionToken | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Close dropdown on click outside
@@ -160,43 +145,27 @@ function LocationPickerInternal({
     };
   }, []);
 
-  // Fallback listener only when rendered standalone without GoogleMapsProvider (e.g. isolated tests).
+  // Cancel any pending network or timer activity on unmount
   useEffect(() => {
-    if (mapsStatus.isProviderMounted) {
-      return;
-    }
-    return registerGoogleMapsAuthFailureListener(() => {
-      setLocalAuthFailure(true);
-    });
-  }, [mapsStatus.isProviderMounted]);
-
-  const hasAuthFailure = mapsStatus.hasAuthFailure || localAuthFailure;
-  const authFailureNotice = hasAuthFailure
-    ? mapsStatus.authFailureMessage || GOOGLE_MAPS_AUTH_FAILURE_NOTICE
-    : null;
-
-  // Initialize or reset autocomplete session token
-  const getSessionToken = useCallback(() => {
-    if (placesLib?.AutocompleteSessionToken) {
-      if (!sessionTokenRef.current) {
-        sessionTokenRef.current = new placesLib.AutocompleteSessionToken();
+    return () => {
+      if (searchDebounceRef.current) {
+        window.clearTimeout(searchDebounceRef.current);
       }
-      return sessionTokenRef.current;
-    }
-    return undefined;
-  }, [placesLib]);
+      geocodeAbortRef.current?.abort();
+      searchAbortRef.current?.abort();
+    };
+  }, []);
 
-  const resetSessionToken = useCallback(() => {
-    if (placesLib?.AutocompleteSessionToken) {
-      sessionTokenRef.current = new placesLib.AutocompleteSessionToken();
-    } else {
-      sessionTokenRef.current = null;
-    }
-  }, [placesLib]);
+  const cancelPendingReverseGeocode = useCallback(() => {
+    geocodeAbortRef.current?.abort();
+    geocodeAbortRef.current = null;
+    geocodeSeqRef.current += 1;
+    setIsGeocoding(false);
+  }, []);
 
   /**
    * Reverse geocodes coordinates and dispatches updated location.
-   * Discards older requests via monotonic sequence counter.
+   * Aborts older in-flight requests and discards stale responses via sequence counter.
    */
   const handleCoordinateSelection = useCallback(
     async (
@@ -204,16 +173,24 @@ function LocationPickerInternal({
       lng: number,
       source: "map_click" | "map_drag" | "gps"
     ) => {
+      geocodeAbortRef.current?.abort();
+      const controller = new AbortController();
+      geocodeAbortRef.current = controller;
+
       const currentSeq = ++geocodeSeqRef.current;
       setIsGeocoding(true);
+      onResolutionChange("resolving");
       setStatusNotice(null);
 
       const coords: Coordinates = { latitude: lat, longitude: lng };
-      const fallbackAddress = `Coordinates: ${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+      const fallbackAddress = `Coordinates: ${lat.toFixed(6)}, ${lng.toFixed(
+        6
+      )}`;
 
-      // Immediately register the confirmed coordinates with fallback text
+      // Immediately register confirmed coordinates with fallback text
       setSearchQuery(fallbackAddress);
       setIsConfirmed(true);
+      setIsDropdownOpen(false);
 
       const tentativeLocation: IssueLocation = {
         address: fallbackAddress,
@@ -221,46 +198,27 @@ function LocationPickerInternal({
       };
       onChange(tentativeLocation);
 
-      // Pan map to selection
-      if (source !== "map_drag") {
-        map?.panTo({ lat, lng });
-        if (source === "gps") {
-          map?.setZoom(16);
-        }
-      }
-
-      if (!geocodingLib) {
-        setIsGeocoding(false);
-        return;
+      // Center map cleanly on non-drag selection
+      if (source !== "map_drag" && mapRef.current) {
+        const nextZoom =
+          source === "gps"
+            ? Math.max(mapRef.current.getZoom(), 16)
+            : mapRef.current.getZoom();
+        mapRef.current.setView([lat, lng], nextZoom, { animate: true });
       }
 
       try {
-        const geocoder = new geocodingLib.Geocoder();
-        const response = await geocoder.geocode({
-          location: { lat, lng },
+        const resolved = await reverseGeocodeCoordinates(lat, lng, {
+          signal: controller.signal,
         });
 
-        // Ignore stale async geocoding responses
         if (currentSeq !== geocodeSeqRef.current) {
           return;
         }
 
-        const firstResult = response.results?.[0];
-        if (firstResult && firstResult.formatted_address) {
-          const parsed = parseAddressComponents(
-            firstResult.address_components as unknown as RawAddressComponent[]
-          );
-          const resolvedAddress = firstResult.formatted_address;
-
-          setSearchQuery(resolvedAddress);
-          onChange({
-            address: resolvedAddress,
-            coordinates: coords,
-            locality: parsed.locality,
-            city: parsed.city,
-            state: parsed.state,
-            postalCode: parsed.postalCode,
-          });
+        if (resolved) {
+          setSearchQuery(resolved.address);
+          onChange(resolved);
         } else {
           setStatusNotice({
             type: "info",
@@ -268,88 +226,105 @@ function LocationPickerInternal({
               "Coordinates selected, but no street address was resolved for this point.",
           });
         }
+        onResolutionChange("resolved");
       } catch (err: unknown) {
-        if (currentSeq !== geocodeSeqRef.current) {
+        if (isAbortError(err) || currentSeq !== geocodeSeqRef.current) {
           return;
         }
-        console.warn("Geocoding service note:", err);
+        const noticeMessage =
+          err instanceof GeocodingServiceError &&
+          (err.code === "QUOTA_EXCEEDED" || err.code === "AUTH_ERROR")
+            ? err.message
+            : "Coordinates recorded, but street address lookup could not be completed.";
         setStatusNotice({
-          type: "info",
-          message:
-            "Coordinates recorded, but street address lookup could not be completed. Check the browser console for Google Maps service errors if this persists.",
+          type: err instanceof GeocodingServiceError && err.code === "QUOTA_EXCEEDED"
+            ? "warning"
+            : "info",
+          message: noticeMessage,
         });
+        onResolutionChange("resolved");
       } finally {
         if (currentSeq === geocodeSeqRef.current) {
           setIsGeocoding(false);
         }
       }
     },
-    [geocodingLib, map, onChange]
+    [onChange, onResolutionChange]
   );
 
   /**
-   * Fetches Places Autocomplete suggestions using the modern Places API (New).
+   * Executes Geoapify location search with cancellation, minimum length, and quota guards.
    */
-  const fetchSuggestions = useCallback(
-    async (text: string) => {
-      if (!placesLib?.AutocompleteSuggestion) {
-        setIsSearching(false);
+  const fetchSuggestions = useCallback(async (text: string) => {
+    const trimmed = text.trim();
+    if (trimmed.length < MAP_SEARCH_DEFAULTS.minQueryLength) {
+      setSuggestions([]);
+      setIsDropdownOpen(false);
+      setIsSearching(false);
+      return;
+    }
+
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+    const seq = ++searchSeqRef.current;
+
+    try {
+      setIsSearching(true);
+      setIsDropdownOpen(true);
+
+      const items = await searchLocations(trimmed, {
+        signal: controller.signal,
+      });
+
+      if (seq !== searchSeqRef.current) {
         return;
       }
 
-      try {
-        setIsSearching(true);
-        const token = getSessionToken();
-
-        const request: google.maps.places.AutocompleteRequest = {
-          input: text,
-          includedRegionCodes: ["in"], // Restricted to India
-          locationBias: {
-            center: DEFAULT_CENTER, // Initial bias towards Kochi/Kerala
-            radius: 50000,
-          },
-          ...(token && { sessionToken: token }),
-        };
-
-        const response =
-          await placesLib.AutocompleteSuggestion.fetchAutocompleteSuggestions(
-            request
-          );
-
-        const items: SuggestionItem[] = [];
-        if (response.suggestions && Array.isArray(response.suggestions)) {
-          for (const s of response.suggestions) {
-            const pred = s.placePrediction;
-            if (pred) {
-              items.push({
-                placeId: pred.placeId,
-                mainText: pred.mainText?.toString() || pred.text.toString(),
-                secondaryText: pred.secondaryText?.toString() || "",
-                fullText: pred.text.toString(),
-                rawPrediction: pred,
-              });
-            }
-          }
-        }
-
-        setSuggestions(items);
-        setIsDropdownOpen(items.length > 0);
-        setActiveSuggestionIndex(-1);
-      } catch (err: unknown) {
-        console.warn("Places autocomplete note:", err);
-        setStatusNotice({
-          type: "info",
-          message:
-            "Search suggestions are limited. You can also select your location directly on the map or with GPS.",
-        });
-        setSuggestions([]);
-        setIsDropdownOpen(false);
-      } finally {
+      setSuggestions(items);
+      setIsDropdownOpen(true);
+      setActiveSuggestionIndex(-1);
+    } catch (err: unknown) {
+      if (isAbortError(err) || seq !== searchSeqRef.current) {
+        return;
+      }
+      const message =
+        err instanceof GeocodingServiceError
+          ? err.message
+          : "Search suggestions are temporarily unavailable. You can select your location directly on the map or use GPS.";
+      setStatusNotice({
+        type:
+          err instanceof GeocodingServiceError &&
+          (err.code === "QUOTA_EXCEEDED" || err.code === "AUTH_ERROR")
+            ? "warning"
+            : "info",
+        message,
+      });
+      setSuggestions([]);
+      setIsDropdownOpen(false);
+    } finally {
+      if (seq === searchSeqRef.current) {
         setIsSearching(false);
       }
-    },
-    [placesLib, getSessionToken]
-  );
+    }
+  }, []);
+
+  const triggerManualSearch = useCallback(() => {
+    if (searchDebounceRef.current) {
+      window.clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
+    }
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < MAP_SEARCH_DEFAULTS.minQueryLength) {
+      setStatusNotice({
+        type: "info",
+        message: `Please enter at least ${MAP_SEARCH_DEFAULTS.minQueryLength} characters to search.`,
+      });
+      return;
+    }
+    setStatusNotice(null);
+    void fetchSuggestions(trimmed);
+  }, [searchQuery, fetchSuggestions]);
 
   /**
    * Handles user typing in search input:
@@ -359,87 +334,52 @@ function LocationPickerInternal({
     const text = e.target.value;
     setSearchQuery(text);
 
-    // Editing search input invalidates previous confirmed selection
+    cancelPendingReverseGeocode();
     setIsConfirmed(false);
     onChange(null);
+    onResolutionChange("idle");
 
     if (searchDebounceRef.current) {
       window.clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
     }
+    searchAbortRef.current?.abort();
 
-    if (text.trim().length >= 2) {
+    const trimmed = text.trim();
+    if (trimmed.length >= MAP_SEARCH_DEFAULTS.minQueryLength) {
       searchDebounceRef.current = window.setTimeout(() => {
-        fetchSuggestions(text.trim());
-      }, 280);
+        void fetchSuggestions(trimmed);
+      }, MAP_SEARCH_DEFAULTS.debounceMs);
     } else {
       setSuggestions([]);
       setIsDropdownOpen(false);
+      setIsSearching(false);
     }
   };
 
   /**
-   * When a user selects an autocomplete suggestion:
-   * Retrieves place coordinates and details using Places API (New).
+   * Applies selected search result directly without making an extra reverse geocode call.
    */
-  const handleSelectSuggestion = async (item: SuggestionItem) => {
+  const handleSelectSuggestion = (item: LocationSearchResult) => {
+    if (searchDebounceRef.current) {
+      window.clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
+    }
+    searchAbortRef.current?.abort();
+    cancelPendingReverseGeocode();
+
     setIsDropdownOpen(false);
     setStatusNotice(null);
-    setSearchQuery(item.fullText);
+    setSearchQuery(item.location.address);
+    setIsConfirmed(true);
+    onChange(item.location);
+    onResolutionChange("resolved");
 
-    try {
-      const place = item.rawPrediction.toPlace();
-      await place.fetchFields({
-        fields: [
-          "location",
-          "formattedAddress",
-          "addressComponents",
-          "displayName",
-        ],
-      });
-
-      const lat = place.location?.lat();
-      const lng = place.location?.lng();
-
-      if (typeof lat === "number" && typeof lng === "number") {
-        const formattedAddress =
-          place.formattedAddress || place.displayName || item.fullText;
-        const parsed = parseAddressComponents(
-          place.addressComponents as unknown as RawAddressComponent[]
-        );
-
-        const newLocation: IssueLocation = {
-          address: formattedAddress,
-          coordinates: { latitude: lat, longitude: lng },
-          locality: parsed.locality,
-          city: parsed.city,
-          state: parsed.state,
-          postalCode: parsed.postalCode,
-        };
-
-        setSearchQuery(formattedAddress);
-        setIsConfirmed(true);
-        onChange(newLocation);
-
-        map?.panTo({ lat, lng });
-        map?.setZoom(16);
-      } else {
-        // Fallback: reverse geocode if location field was empty
-        await handleCoordinateSelection(
-          DEFAULT_CENTER.lat,
-          DEFAULT_CENTER.lng,
-          "map_click"
-        );
-      }
-    } catch (err: unknown) {
-      console.warn("Place details fetch note:", err);
-      setStatusNotice({
-        type: "warning",
-        message:
-          "Unable to resolve full place details. Please click the exact spot on the map to confirm coordinates.",
-      });
-    } finally {
-      resetSessionToken();
-    }
+    mapRef.current?.setView(
+      [item.location.coordinates.latitude, item.location.coordinates.longitude],
+      16,
+      { animate: true }
+    );
   };
 
   /**
@@ -462,16 +402,16 @@ function LocationPickerInternal({
         setIsDetectingGps(false);
         const { latitude, longitude, accuracy } = pos.coords;
 
-        if (accuracy > 100) {
-          setStatusNotice({
-            type: "warning",
-            message: `Current GPS accuracy is ~${Math.round(
-              accuracy
-            )} meters. Please refine your position on the map if needed.`,
-          });
-        }
-
-        handleCoordinateSelection(latitude, longitude, "gps");
+        void handleCoordinateSelection(latitude, longitude, "gps").then(() => {
+          if (accuracy > 100) {
+            setStatusNotice({
+              type: "warning",
+              message: `Current GPS accuracy is ~${Math.round(
+                accuracy
+              )} meters. Please refine your position on the map if needed.`,
+            });
+          }
+        });
       },
       (err) => {
         setIsDetectingGps(false);
@@ -510,29 +450,42 @@ function LocationPickerInternal({
     );
   };
 
-  const handleMapClick = (e: MapMouseEvent) => {
-    const latLng = e.detail?.latLng;
-    if (!latLng) return;
-    handleCoordinateSelection(latLng.lat, latLng.lng, "map_click");
-  };
+  const handleMapClick = useCallback(
+    (lat: number, lng: number) => {
+      void handleCoordinateSelection(lat, lng, "map_click");
+    },
+    [handleCoordinateSelection]
+  );
 
-  const handleMarkerDragEnd = (e: google.maps.MapMouseEvent) => {
-    if (!e.latLng) return;
-    const lat =
-      typeof e.latLng.lat === "function"
-        ? e.latLng.lat()
-        : (e.latLng as unknown as { lat: number }).lat;
-    const lng =
-      typeof e.latLng.lng === "function"
-        ? e.latLng.lng()
-        : (e.latLng as unknown as { lng: number }).lng;
-
-    if (typeof lat === "number" && typeof lng === "number") {
-      handleCoordinateSelection(lat, lng, "map_drag");
-    }
-  };
+  const markerEventHandlers = useMemo(
+    () => ({
+      dragend: (e: L.DragEndEvent) => {
+        const marker = e.target as L.Marker;
+        const latLng = marker.getLatLng();
+        void handleCoordinateSelection(latLng.lat, latLng.lng, "map_drag");
+      },
+    }),
+    [handleCoordinateSelection]
+  );
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (
+        isDropdownOpen &&
+        activeSuggestionIndex >= 0 &&
+        activeSuggestionIndex < suggestions.length
+      ) {
+        const selected = suggestions[activeSuggestionIndex];
+        if (selected) {
+          handleSelectSuggestion(selected);
+        }
+      } else {
+        triggerManualSearch();
+      }
+      return;
+    }
+
     if (!isDropdownOpen || suggestions.length === 0) return;
 
     if (e.key === "ArrowDown") {
@@ -545,25 +498,27 @@ function LocationPickerInternal({
       setActiveSuggestionIndex((prev) =>
         prev > 0 ? prev - 1 : suggestions.length - 1
       );
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      if (activeSuggestionIndex >= 0 && activeSuggestionIndex < suggestions.length) {
-        const selected = suggestions[activeSuggestionIndex];
-        if (selected) {
-          handleSelectSuggestion(selected);
-        }
-      }
     } else if (e.key === "Escape") {
       setIsDropdownOpen(false);
     }
   };
 
-  const selectedCoordinates = value?.coordinates
-    ? {
-        lat: value.coordinates.latitude,
-        lng: value.coordinates.longitude,
-      }
-    : null;
+  const selectedLat = value?.coordinates?.latitude;
+  const selectedLng = value?.coordinates?.longitude;
+
+  const selectedCoordinates = useMemo<[number, number] | null>(() => {
+    if (typeof selectedLat !== "number" || typeof selectedLng !== "number") {
+      return null;
+    }
+    return [selectedLat, selectedLng];
+  }, [selectedLat, selectedLng]);
+
+  const [initialCenter] = useState<[number, number]>(
+    () => selectedCoordinates ?? [defaultCenter.lat, defaultCenter.lng]
+  );
+  const [initialZoom] = useState<number>(() =>
+    selectedCoordinates ? 16 : defaultZoom
+  );
 
   return (
     <div className="space-y-3">
@@ -576,7 +531,7 @@ function LocationPickerInternal({
           type="button"
           onClick={handleDetectCurrentLocation}
           disabled={isDetectingGps}
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50 disabled:opacity-60"
+          className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
         >
           {isDetectingGps ? (
             <LoaderCircle size={13} className="animate-spin text-blue-600" />
@@ -587,45 +542,71 @@ function LocationPickerInternal({
         </button>
       </div>
 
-      {/* Places Autocomplete Search Input */}
+      {/* Location Search Input + Search Button */}
       <div className="relative" ref={dropdownRef}>
-        <div className="relative">
-          <Search
-            size={16}
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-          />
-          <input
-            type="text"
-            placeholder="Search for an address, locality, or landmark in India..."
-            value={searchQuery}
-            onChange={handleSearchInputChange}
-            onKeyDown={handleKeyDown}
-            onFocus={() => {
-              if (suggestions.length > 0 && !isConfirmed) {
-                setIsDropdownOpen(true);
-              }
-            }}
-            className="w-full rounded-md border border-slate-300 bg-white py-2 pl-9 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchQuery("");
-                setSuggestions([]);
-                setIsDropdownOpen(false);
-                setIsConfirmed(false);
-                onChange(null);
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <Search
+              size={16}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            />
+            <input
+              type="text"
+              placeholder="Search for an address, locality, or landmark in India..."
+              value={searchQuery}
+              onChange={handleSearchInputChange}
+              onKeyDown={handleKeyDown}
+              onFocus={() => {
+                if (suggestions.length > 0 && !isConfirmed) {
+                  setIsDropdownOpen(true);
+                }
               }}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-600"
-              title="Clear search"
-            >
-              <X size={15} />
-            </button>
-          )}
+              aria-label="Search issue location"
+              className="w-full rounded-md border border-slate-300 bg-white py-2 pl-9 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (searchDebounceRef.current) {
+                    window.clearTimeout(searchDebounceRef.current);
+                    searchDebounceRef.current = null;
+                  }
+                  searchAbortRef.current?.abort();
+                  cancelPendingReverseGeocode();
+                  setSearchQuery("");
+                  setSuggestions([]);
+                  setIsDropdownOpen(false);
+                  setIsSearching(false);
+                  setIsConfirmed(false);
+                  setStatusNotice(null);
+                  onChange(null);
+                  onResolutionChange("idle");
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                title="Clear search"
+                aria-label="Clear location search"
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={triggerManualSearch}
+            disabled={isSearching}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60 cursor-pointer"
+          >
+            {isSearching ? (
+              <LoaderCircle size={14} className="animate-spin text-blue-600" />
+            ) : (
+              <Search size={14} className="text-slate-600" />
+            )}
+            <span>Search</span>
+          </button>
         </div>
 
-        {/* Autocomplete Suggestions Dropdown */}
+        {/* Search Suggestions Dropdown */}
         {isDropdownOpen && (
           <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-60 overflow-y-auto rounded-md border border-slate-200 bg-white shadow-lg">
             {isSearching && (
@@ -639,34 +620,35 @@ function LocationPickerInternal({
                 No matching places found in India.
               </div>
             )}
-            {suggestions.map((item, index) => {
-              const isActive = index === activeSuggestionIndex;
-              return (
-                <button
-                  key={item.placeId + index}
-                  type="button"
-                  onClick={() => handleSelectSuggestion(item)}
-                  className={`flex w-full items-start gap-2.5 px-3 py-2 text-left text-xs transition-colors border-b border-slate-100 last:border-b-0 ${
-                    isActive ? "bg-blue-50" : "hover:bg-slate-50"
-                  }`}
-                >
-                  <MapPin
-                    size={14}
-                    className="mt-0.5 shrink-0 text-blue-600"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="font-semibold text-slate-800 truncate">
-                      {item.mainText}
-                    </p>
-                    {item.secondaryText && (
-                      <p className="text-slate-500 truncate text-[11px]">
-                        {item.secondaryText}
+            {!isSearching &&
+              suggestions.map((item, index) => {
+                const isActive = index === activeSuggestionIndex;
+                return (
+                  <button
+                    key={item.placeId + index}
+                    type="button"
+                    onClick={() => handleSelectSuggestion(item)}
+                    className={`flex w-full items-start gap-2.5 px-3 py-2 text-left text-xs transition-colors border-b border-slate-100 last:border-b-0 cursor-pointer ${
+                      isActive ? "bg-blue-50" : "hover:bg-slate-50"
+                    }`}
+                  >
+                    <MapPin
+                      size={14}
+                      className="mt-0.5 shrink-0 text-blue-600"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-slate-800 truncate">
+                        {item.mainText}
                       </p>
-                    )}
-                  </div>
-                </button>
-              );
-            })}
+                      {item.secondaryText && (
+                        <p className="text-slate-500 truncate text-[11px]">
+                          {item.secondaryText}
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
           </div>
         )}
       </div>
@@ -682,58 +664,37 @@ function LocationPickerInternal({
         </p>
       )}
 
-      {/* Interactive Google Map */}
-      <div className="relative h-64 sm:h-72 w-full overflow-hidden rounded-lg border border-slate-300 shadow-inner bg-slate-100">
-        {!isApiLoaded && !mapsStatus.hasLoadError && (
-          <div className="flex h-full w-full items-center justify-center gap-2 text-xs text-slate-500">
-            <LoaderCircle size={16} className="animate-spin text-blue-600" />
-            <span>Loading Google Map...</span>
-          </div>
-        )}
-
-        {!isApiLoaded && mapsStatus.hasLoadError && (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-amber-50 px-4 text-center text-xs text-amber-800">
-            <AlertTriangle size={18} className="shrink-0 text-amber-600" />
-            <p className="font-semibold">Google Map failed to load</p>
-            <p className="max-w-sm text-[11px] text-amber-700">
-              {mapsStatus.loadErrorMessage || GOOGLE_MAPS_LOAD_ERROR_NOTICE}
-            </p>
-          </div>
-        )}
-
-        {isApiLoaded && (
-          <Map
-            id="issue-location-map"
-            mapId={mapId || "issue-map"}
-            defaultCenter={selectedCoordinates || DEFAULT_CENTER}
-            defaultZoom={selectedCoordinates ? 16 : DEFAULT_ZOOM}
-            onClick={handleMapClick}
-            mapTypeControl={true}
-            streetViewControl={false}
-            fullscreenControl={false}
-            gestureHandling="greedy"
-            className="h-full w-full"
-          >
-            {selectedCoordinates && (
-              <AdvancedMarker
-                position={selectedCoordinates}
-                draggable={true}
-                onDragEnd={handleMarkerDragEnd}
-                title="Drag to refine issue location"
-              >
-                <Pin
-                  background="#2563eb"
-                  glyphColor="#ffffff"
-                  borderColor="#1d4ed8"
-                  scale={1.1}
-                />
-              </AdvancedMarker>
-            )}
-          </Map>
-        )}
+      {/* Interactive Leaflet Map */}
+      <div className="relative isolate h-64 sm:h-72 w-full overflow-hidden rounded-lg border border-slate-300 shadow-inner bg-slate-100">
+        <MapContainer
+          id="issue-location-map"
+          center={initialCenter}
+          zoom={initialZoom}
+          scrollWheelZoom={true}
+          zoomControl={true}
+          className="h-full w-full z-0"
+        >
+          <GeoapifyTileLayer
+            apiKey={apiKey}
+            onTileErrorChange={setHasTileError}
+          />
+          <PickerMapController
+            onMapClick={handleMapClick}
+            onMapReady={handleMapReady}
+          />
+          {selectedCoordinates && (
+            <Marker
+              position={selectedCoordinates}
+              icon={pickerPinIcon}
+              draggable={true}
+              eventHandlers={markerEventHandlers}
+              title="Drag to refine issue location"
+            />
+          )}
+        </MapContainer>
 
         {/* Map interaction tip badge */}
-        <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex justify-center">
+        <div className="pointer-events-none absolute bottom-6 left-2 right-2 z-10 flex justify-center">
           <span className="rounded-full bg-slate-900/80 px-3 py-1 text-[11px] font-medium text-white shadow-xs backdrop-blur-xs">
             {selectedCoordinates
               ? "Drag pin or click map to refine location"
@@ -743,7 +704,7 @@ function LocationPickerInternal({
 
         {/* Geocoding indicator */}
         {isGeocoding && (
-          <div className="pointer-events-none absolute top-2 right-2 flex items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-medium text-slate-700 shadow-md backdrop-blur">
+          <div className="pointer-events-none absolute top-2 right-2 z-10 flex items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-medium text-slate-700 shadow-md backdrop-blur">
             <LoaderCircle size={12} className="animate-spin text-blue-600" />
             <span>Resolving address...</span>
           </div>
@@ -792,7 +753,7 @@ function LocationPickerInternal({
       )}
 
       {/* Warnings & Notices */}
-      {authFailureNotice && (
+      {hasTileError && (
         <div
           role="alert"
           className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-800"
@@ -801,12 +762,13 @@ function LocationPickerInternal({
             size={14}
             className="mt-0.5 shrink-0 text-amber-600"
           />
-          <span>{authFailureNotice}</span>
+          <span>{MAP_TILE_ERROR_NOTICE}</span>
         </div>
       )}
 
       {statusNotice && (
         <div
+          role={statusNotice.type === "error" ? "alert" : "status"}
           className={`flex items-start gap-2 rounded-md p-2.5 text-xs ${
             statusNotice.type === "error"
               ? "border border-red-200 bg-red-50 text-red-800"
@@ -838,23 +800,31 @@ function LocationPickerInternal({
 }
 
 /**
- * Public IssueLocationPicker component consuming the shared application APIProvider.
+ * Public IssueLocationPicker component backed by React Leaflet and Geoapify.
  */
 export function IssueLocationPicker(props: IssueLocationPickerProps) {
-  const { apiKey, mapId } = getGoogleMapsConfig();
+  const { apiKey, defaultCenter, defaultZoom } = getMapConfig();
 
   if (!apiKey) {
     return (
       <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800 flex items-center gap-2">
         <AlertCircle size={15} className="shrink-0 text-red-600" />
         <span>
-          Google Maps API key is not configured. Please set{" "}
-          <code>VITE_GOOGLE_MAPS_API_KEY</code> in your environment.
+          Geoapify API key is not configured. Please set{" "}
+          <code>VITE_GEOAPIFY_API_KEY</code> in your environment.
         </span>
       </div>
     );
   }
 
-  return <LocationPickerInternal {...props} mapId={mapId} />;
+  return (
+    <LocationPickerInternal
+      {...props}
+      apiKey={apiKey}
+      defaultCenter={defaultCenter}
+      defaultZoom={defaultZoom}
+    />
+  );
 }
+
 export default IssueLocationPicker;
