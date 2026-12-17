@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useCallback, type ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -8,55 +8,62 @@ import * as issueService from "../../services/issueService";
 import type { PublicMapIssue, PublicMapIssuesResponse } from "../../types/issue";
 import { useAuthStore } from "../../../../store/authStore";
 
-// Mock only Google Maps wrapper components so real marker/chip/filter/preview logic runs
-vi.mock("@vis.gl/react-google-maps", () => {
+// Mock only react-leaflet wrappers so real marker/chip/filter/preview logic runs
+vi.mock("react-leaflet", () => {
   const mockMapInstance = {
     panTo: vi.fn(),
-    setZoom: vi.fn(),
+    setView: vi.fn(),
     getZoom: () => 15,
     fitBounds: vi.fn(),
+    getSize: () => ({ x: 800, y: 600 }),
+    invalidateSize: vi.fn(),
   };
 
-  return {
-    APIProvider: ({ children }: { children: ReactNode }) => (
-      <div data-testid="mock-api-provider">{children}</div>
-    ),
-    Map: ({
-      children,
-      onClick,
-    }: {
-      children: ReactNode;
-      onClick?: () => void;
-    }) => (
+  let latestClickHandler: (() => void) | undefined;
+
+  function MockMarker({
+    icon,
+    title,
+  }: {
+    icon?: { options?: { html?: HTMLElement | string } };
+    title?: string;
+  }) {
+    const setHostRef = useCallback(
+      (host: HTMLDivElement | null) => {
+        const html = icon?.options?.html;
+        if (!host || !(html instanceof HTMLElement)) return;
+        if (html.parentNode !== host) {
+          host.appendChild(html);
+        }
+      },
+      [icon]
+    );
+
+    return (
       <div
-        data-testid="mock-google-map"
-        onClick={() => onClick?.()}
-      >
-        {children}
-      </div>
-    ),
-    AdvancedMarker: ({
-      children,
-      title,
-      onClick,
-    }: {
-      children: ReactNode;
-      title?: string;
-      onClick?: () => void;
-    }) => (
-      <div
-        data-testid="mock-advanced-marker"
+        data-testid="mock-leaflet-marker"
         data-title={title}
-        onClick={(e) => {
-          e.stopPropagation();
-          onClick?.();
-        }}
+        ref={setHostRef}
+      />
+    );
+  }
+
+  return {
+    MapContainer: ({ children }: { children: ReactNode }) => (
+      <div
+        data-testid="mock-leaflet-map"
+        onClick={() => latestClickHandler?.()}
       >
         {children}
       </div>
     ),
-    useApiIsLoaded: () => true,
+    TileLayer: () => <div data-testid="mock-tile-layer" />,
+    Marker: MockMarker,
     useMap: () => mockMapInstance,
+    useMapEvents: (handlers: { click?: () => void }) => {
+      latestClickHandler = handlers.click;
+      return mockMapInstance;
+    },
   };
 });
 
@@ -152,7 +159,7 @@ const fullResponse: PublicMapIssuesResponse = {
 describe("IssueMapPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv("VITE_GOOGLE_MAPS_API_KEY", "test-maps-api-key");
+    vi.stubEnv("VITE_GEOAPIFY_API_KEY", "test-geoapify-api-key");
     useAuthStore.setState({
       user: {
         id: "u-1",
@@ -198,7 +205,7 @@ describe("IssueMapPage", () => {
     expect(screen.getByLabelText("Resolved issues: 1")).toBeInTheDocument();
 
     // Invalid (0,0) and REJECTED issues must NOT produce markers or list items
-    expect(screen.getAllByTestId("mock-advanced-marker")).toHaveLength(3);
+    expect(screen.getAllByTestId("mock-leaflet-marker")).toHaveLength(3);
     expect(screen.queryByText("Zero Coords Issue")).not.toBeInTheDocument();
     expect(screen.queryByText("Rejected Hidden Issue")).not.toBeInTheDocument();
 
@@ -271,7 +278,7 @@ describe("IssueMapPage", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getAllByTestId("mock-advanced-marker")).toHaveLength(3);
+      expect(screen.getAllByTestId("mock-leaflet-marker")).toHaveLength(3);
     });
 
     // Click In Progress status filter pill
@@ -279,7 +286,7 @@ describe("IssueMapPage", () => {
     await user.click(within(filterGroup).getByRole("button", { name: "In Progress" }));
 
     await waitFor(() => {
-      expect(screen.getAllByTestId("mock-advanced-marker")).toHaveLength(1);
+      expect(screen.getAllByTestId("mock-leaflet-marker")).toHaveLength(1);
     });
     expect(screen.getByText("Showing 1 mapped issue")).toBeInTheDocument();
     expect(screen.getByText("Canal Desilting Initiative")).toBeInTheDocument();
@@ -287,17 +294,17 @@ describe("IssueMapPage", () => {
     // Reset filters restores all markers
     await user.click(screen.getByRole("button", { name: /Clear Filters/i }));
     await waitFor(() => {
-      expect(screen.getAllByTestId("mock-advanced-marker")).toHaveLength(3);
+      expect(screen.getAllByTestId("mock-leaflet-marker")).toHaveLength(3);
     });
 
     // Local search filter hides non-matching markers and shows empty filter state when none match
     const searchInput = screen.getByPlaceholderText(/Search public issues/i);
     await user.type(searchInput, "NonExistentQueryXYZ");
-    expect(screen.queryByTestId("mock-advanced-marker")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("mock-leaflet-marker")).not.toBeInTheDocument();
     expect(screen.getByText(/No issues match your selected filters/i)).toBeInTheDocument();
   });
 
-  it("handles error with retry and renders fallback issue list when Google Maps API key is missing", async () => {
+  it("handles error with retry and renders fallback issue list when Geoapify API key is missing", async () => {
     mockedGetPublicMapIssues.mockRejectedValueOnce(new Error("Network error"));
     const user = userEvent.setup();
 
@@ -319,7 +326,7 @@ describe("IssueMapPage", () => {
     });
 
     // Missing API key keeps public issue list accessible
-    vi.stubEnv("VITE_GOOGLE_MAPS_API_KEY", "");
+    vi.stubEnv("VITE_GEOAPIFY_API_KEY", "");
     mockedGetPublicMapIssues.mockResolvedValueOnce(fullResponse);
     const { unmount } = render(
       <MemoryRouter initialEntries={["/map"]}>

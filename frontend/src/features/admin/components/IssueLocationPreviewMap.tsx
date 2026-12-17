@@ -1,13 +1,9 @@
-/// <reference types="@types/google.maps" />
-import React, { useId } from "react";
-import { Map, AdvancedMarker, Pin } from "@vis.gl/react-google-maps";
+import React, { useEffect, useMemo } from "react";
+import { MapContainer, Marker, useMap } from "react-leaflet";
 import { MapPin, AlertCircle } from "lucide-react";
-import {
-  GOOGLE_MAPS_AUTH_FAILURE_NOTICE,
-  GOOGLE_MAPS_LOAD_ERROR_NOTICE,
-  getGoogleMapsConfig,
-} from "../../issues/config/googleMaps";
-import { useGoogleMapsStatus } from "../../../app/googleMapsContext";
+import { MAP_TILE_ERROR_NOTICE, getMapConfig } from "../../issues/config/mapConfig";
+import { GeoapifyTileLayer } from "../../issues/components/map/GeoapifyTileLayer";
+import { createMapPinIcon } from "../../issues/components/map/leafletIcons";
 
 interface IssueLocationPreviewMapProps {
   coordinates?: {
@@ -18,34 +14,55 @@ interface IssueLocationPreviewMapProps {
   className?: string;
 }
 
+const previewPinIcon = createMapPinIcon({
+  backgroundColor: "#E11D48",
+  borderColor: "#9F1239",
+  glyphColor: "#FFFFFF",
+});
+
+function PreviewMapSync({ center }: { center: [number, number] }) {
+  const map = useMap();
+
+  useEffect(() => {
+    map.setView(center, map.getZoom(), { animate: false });
+  }, [map, center]);
+
+  useEffect(() => {
+    const rafId = window.requestAnimationFrame(() => {
+      map.invalidateSize();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [map]);
+
+  return null;
+}
+
 export const IssueLocationPreviewMap: React.FC<IssueLocationPreviewMapProps> = ({
   coordinates,
   address,
   className = "h-48 w-full rounded-lg overflow-hidden border border-slate-200",
 }) => {
-  const { apiKey, mapId } = getGoogleMapsConfig();
-  const { hasAuthFailure, authFailureMessage, hasLoadError, loadErrorMessage } =
-    useGoogleMapsStatus();
-  const mapElementId = useId();
+  const { apiKey } = getMapConfig();
+  const [hasTileError, setHasTileError] = React.useState(false);
 
-  const hasValidCoordinates =
-    coordinates &&
-    typeof coordinates.latitude === "number" &&
-    typeof coordinates.longitude === "number" &&
-    !isNaN(coordinates.latitude) &&
-    !isNaN(coordinates.longitude) &&
-    coordinates.latitude !== 0 &&
-    coordinates.longitude !== 0;
+  const lat = coordinates?.latitude;
+  const lng = coordinates?.longitude;
 
-  if (!apiKey || !hasValidCoordinates || hasAuthFailure || hasLoadError) {
-    const diagnosticMessage = !apiKey
-      ? "Map preview requires VITE_GOOGLE_MAPS_API_KEY"
-      : hasAuthFailure
-      ? authFailureMessage || GOOGLE_MAPS_AUTH_FAILURE_NOTICE
-      : hasLoadError
-      ? loadErrorMessage || GOOGLE_MAPS_LOAD_ERROR_NOTICE
-      : null;
+  const center = useMemo<[number, number] | null>(() => {
+    if (
+      typeof lat !== "number" ||
+      typeof lng !== "number" ||
+      isNaN(lat) ||
+      isNaN(lng) ||
+      lat === 0 ||
+      lng === 0
+    ) {
+      return null;
+    }
+    return [lat, lng];
+  }, [lat, lng]);
 
+  if (!apiKey || !center) {
     return (
       <div
         className={`${className} flex flex-col items-center justify-center bg-slate-50 p-4 text-center text-slate-500`}
@@ -54,47 +71,56 @@ export const IssueLocationPreviewMap: React.FC<IssueLocationPreviewMapProps> = (
         <p className="text-sm font-medium text-slate-700">
           {address || "Location coordinates unavailable"}
         </p>
-        {!hasValidCoordinates && (
+        {!center && (
           <p className="text-xs text-slate-400 mt-1">
             Exact map pin not recorded for this issue.
           </p>
         )}
-        {hasValidCoordinates && diagnosticMessage && (
+        {center && !apiKey && (
           <p className="text-xs text-amber-600 mt-1 flex items-center gap-1">
-            <AlertCircle className="h-3.5 w-3.5 shrink-0" />{" "}
-            <span>{diagnosticMessage}</span>
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            <span>Map preview requires VITE_GEOAPIFY_API_KEY</span>
           </p>
         )}
       </div>
     );
   }
 
-  const center = {
-    lat: coordinates.latitude,
-    lng: coordinates.longitude,
-  };
-
   return (
-    <div className={className}>
-      <Map
-        id={mapElementId}
-        defaultCenter={center}
-        defaultZoom={15}
-        mapId={mapId || undefined}
-        gestureHandling="cooperative"
-        disableDefaultUI={false}
+    <div className={`${className} isolate relative`}>
+      <MapContainer
+        center={center}
+        zoom={15}
+        scrollWheelZoom={false}
         zoomControl={true}
-        mapTypeControl={false}
-        streetViewControl={false}
-        className="h-full w-full"
+        className="h-full w-full z-0"
       >
-        <AdvancedMarker position={center} title={address || "Issue Location"}>
-          <Pin background="#E11D48" glyphColor="#FFFFFF" borderColor="#9F1239" />
-        </AdvancedMarker>
-      </Map>
+        <GeoapifyTileLayer
+          apiKey={apiKey}
+          onTileErrorChange={setHasTileError}
+        />
+        <PreviewMapSync center={center} />
+        <Marker
+          position={center}
+          icon={previewPinIcon}
+          interactive={false}
+          keyboard={false}
+          title={address || "Issue Location"}
+        />
+      </MapContainer>
+
+      {hasTileError && (
+        <div
+          role="status"
+          className="pointer-events-none absolute top-2 left-10 right-2 z-10 flex justify-center"
+        >
+          <span className="rounded bg-amber-50/95 px-2 py-1 text-[10px] font-medium text-amber-800 border border-amber-200 shadow-xs">
+            {MAP_TILE_ERROR_NOTICE}
+          </span>
+        </div>
+      )}
     </div>
   );
 };
 
 export default IssueLocationPreviewMap;
-
