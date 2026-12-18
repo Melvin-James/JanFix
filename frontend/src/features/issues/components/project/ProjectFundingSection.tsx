@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { useAuthStore } from "../../../../store/authStore";
+import { hasRole } from "../../../../utils/auth";
 import type { IssueFundingSnapshot } from "../../types/issue";
 import { DonateModal } from "../../../donations/components/DonateModal";
 
@@ -18,6 +19,7 @@ interface ProjectFundingSectionProps {
   issueTitle?: string;
   issueStatus?: string;
   showReleaseBreakdown?: boolean;
+  allowDonationActions?: boolean;
   onDonationSuccess?: () => void;
 }
 
@@ -27,10 +29,14 @@ export const ProjectFundingSection: React.FC<ProjectFundingSectionProps> = ({
   issueTitle = "Community Issue",
   issueStatus,
   showReleaseBreakdown = false,
+  allowDonationActions = true,
   onDonationSuccess,
 }) => {
   const [isDonateOpen, setIsDonateOpen] = useState(false);
   const user = useAuthStore((state) => state.user);
+  const activeMode = useAuthStore((state) => state.activeMode);
+  const canContribute =
+    allowDonationActions && (!user || (!hasRole(user, "ADMIN") && activeMode === "USER"));
 
   if (!snapshot) return null;
 
@@ -67,6 +73,9 @@ export const ProjectFundingSection: React.FC<ProjectFundingSectionProps> = ({
   const isFundraisingActive = issueStatus === "FUNDRAISING";
 
   const handleOpenDonate = () => {
+    if (!canContribute) {
+      return;
+    }
     if (!user) {
       toast.error("Please sign in to make a community contribution.");
       return;
@@ -183,7 +192,7 @@ export const ProjectFundingSection: React.FC<ProjectFundingSectionProps> = ({
             Thank you to all community contributors! The required budget for this civic project has been fully funded.
           </p>
         </div>
-      ) : isFundraisingActive ? (
+      ) : isFundraisingActive && canContribute ? (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="space-y-1">
             <h4 className="text-sm font-semibold text-emerald-950 flex items-center gap-1.5">
@@ -207,7 +216,7 @@ export const ProjectFundingSection: React.FC<ProjectFundingSectionProps> = ({
       ) : null}
 
       {/* Donate Modal */}
-      {issueId && (
+      {canContribute && issueId && (
         <DonateModal
           issueId={issueId}
           issueTitle={issueTitle}

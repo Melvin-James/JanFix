@@ -2,7 +2,8 @@ import { Navigate } from "react-router-dom";
 
 import type { ReactNode } from "react";
 
-import { useAuthStore } from "../store/authStore";
+import { useAcknowledgeAuthenticatedSession, useAuthStore } from "../store/authStore";
+import { hasRole } from "../utils/auth";
 
 import { useProviderOnboardingStore } from "../features/provider/store/providerOnboardingStore";
 
@@ -28,16 +29,40 @@ function ProviderOnboardingRoute({children, step}: ProviderOnboardingRouteProps)
         state => state.isAuthLoading
     )
 
+    const providerProfile = user?.providerProfile;
+    const applicationStatus = providerProfile?.status?.applicationStatus;
+    const isRejected = applicationStatus === ApplicationStatus.REJECTED;
+    const isApproved = Boolean(
+        user?.providerAccess?.isApproved || applicationStatus === ApplicationStatus.APPROVED
+    );
+    const missingStep2Prereq = step === 2 && !draft.providerType;
+    const missingStep3Prereq =
+        step === 3 && (!draft.providerName || !draft.identityProof);
+    const isAuthorized = Boolean(
+        !isAuthLoading &&
+            user &&
+            !hasRole(user, "ADMIN") &&
+            !isApproved &&
+            !(providerProfile && !isRejected) &&
+            !missingStep2Prereq &&
+            !missingStep3Prereq
+    );
+    useAcknowledgeAuthenticatedSession(isAuthorized, user?.id);
+
     if(isAuthLoading){
         return null;
     }
 
-    const providerProfile = user?.providerProfile;
-    const applicationStatus = providerProfile?.status?.applicationStatus;
-    const isRejected = applicationStatus === ApplicationStatus.REJECTED;
+    if(!user){
+        return <Navigate to="/login" replace />;
+    }
+
+    if(hasRole(user, "ADMIN")){
+        return <Navigate to="/admin" replace />;
+    }
 
     // Approved providers must not access onboarding routes
-    if (user?.providerAccess?.isApproved || applicationStatus === ApplicationStatus.APPROVED) {
+    if (isApproved) {
         return <Navigate to="/home" replace />;
     }
 

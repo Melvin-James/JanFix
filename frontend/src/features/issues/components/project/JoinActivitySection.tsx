@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import type { Issue, CommunityActivityStatus, CommunityActivityRegistrationResult } from "../../types/issue";
 import { getCommunityActivityStatus } from "../../services/issueService";
+import { useAuthStore } from "../../../../store/authStore";
+import { hasRole } from "../../../../utils/auth";
 import { RegisterActivityModal } from "../activity/RegisterActivityModal";
 import { RegistrationSuccessModal } from "../activity/RegistrationSuccessModal";
 
@@ -31,6 +33,11 @@ export const JoinActivitySection: React.FC<JoinActivitySectionProps> = ({
   const estimatedHours = proposal?.estimatedDurationHours;
 
   const navigate = useNavigate();
+  const user = useAuthStore((state) => state.user);
+  const activeMode = useAuthStore((state) => state.activeMode);
+  const isBlockedFromCitizenActivity = Boolean(
+    user && (hasRole(user, "ADMIN") || activeMode !== "USER")
+  );
   const [statusData, setStatusData] = useState<CommunityActivityStatus | null>(null);
 
   // Modals state
@@ -38,21 +45,21 @@ export const JoinActivitySection: React.FC<JoinActivitySectionProps> = ({
   const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
 
   const fetchStatus = useCallback(async () => {
-    if (!issue.isCommunityIssue) return;
+    if (!issue.isCommunityIssue || isBlockedFromCitizenActivity) return;
     try {
       const res = await getCommunityActivityStatus(issue.id);
       setStatusData(res.status);
     } catch (err) {
       console.error("Failed to load community activity status", err);
     }
-  }, [issue.id, issue.isCommunityIssue]);
+  }, [issue.id, issue.isCommunityIssue, isBlockedFromCitizenActivity]);
 
   useEffect(() => {
     fetchStatus();
   }, [fetchStatus]);
 
-  // Only render when isCommunityIssue is true (after all hooks are called)
-  if (!issue.isCommunityIssue) {
+  // Only render when isCommunityIssue is true and user is eligible for citizen participation
+  if (!issue.isCommunityIssue || isBlockedFromCitizenActivity) {
     return null;
   }
 

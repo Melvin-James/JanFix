@@ -30,6 +30,7 @@ export interface IssueDetailsContentProps {
   showJoinActivity?: boolean;
   showProjectBanner?: boolean;
   showReleaseBreakdown?: boolean;
+  allowDonationActions?: boolean;
 }
 
 export const IssueDetailsContent: React.FC<IssueDetailsContentProps> = ({
@@ -41,6 +42,7 @@ export const IssueDetailsContent: React.FC<IssueDetailsContentProps> = ({
   showJoinActivity = true,
   showProjectBanner = true,
   showReleaseBreakdown = false,
+  allowDonationActions = true,
 }) => {
   const [donationRefreshKey, setDonationRefreshKey] = useState(0);
   const [selectedImage, setSelectedImage] = useState<string | null>(
@@ -321,6 +323,7 @@ export const IssueDetailsContent: React.FC<IssueDetailsContentProps> = ({
                 issueId={issue.id}
                 issueTitle={issue.title}
                 issueStatus={issue.status}
+                allowDonationActions={allowDonationActions}
                 onDonationSuccess={() => {
                   setDonationRefreshKey((prev) => prev + 1);
                   onRefreshIssue?.();
@@ -360,6 +363,7 @@ export const IssueDetailsContent: React.FC<IssueDetailsContentProps> = ({
               issueTitle={issue.title}
               issueStatus={issue.status}
               showReleaseBreakdown={showReleaseBreakdown}
+              allowDonationActions={allowDonationActions}
               onDonationSuccess={() => {
                 setDonationRefreshKey((prev) => prev + 1);
                 onRefreshIssue?.();

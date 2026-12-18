@@ -1,5 +1,7 @@
 import { Router } from "express";
 import { authenticate } from "../middlewares/authMiddleware.ts";
+import { requireCitizenRole } from "../middlewares/roleMiddleware.ts";
+import { requireActiveMode } from "../middlewares/activeModeMiddleware.ts";
 import validate from "../middlewares/validate.ts";
 import { createDonationIntentSchema } from "../../application/dto/donation/CreateDonationIntentDTO.ts";
 import { DonationRepository } from "../../infrastructure/repositories/DonationRepository.ts";
@@ -67,10 +69,12 @@ export const donationController = new DonationController(
 
 const router = Router();
 
-// Authenticated route: Create Stripe PaymentIntent
+// Authenticated citizen route: Create Stripe PaymentIntent
 router.post(
   ApiEndpoints.DONATIONS.CREATE_INTENT,
   authenticate,
+  requireCitizenRole,
+  requireActiveMode("USER"),
   validate(createDonationIntentSchema),
   donationController.createPaymentIntent
 );
@@ -78,10 +82,22 @@ router.post(
 // Public route: Get donations for an issue
 router.get(ApiEndpoints.DONATIONS.ISSUE_DONATIONS, donationController.getIssueDonations);
 
-// Authenticated route: Get single donation status
-router.get(ApiEndpoints.DONATIONS.STATUS, authenticate, donationController.getDonationStatus);
+// Authenticated citizen route: Get single donation status
+router.get(
+  ApiEndpoints.DONATIONS.STATUS,
+  authenticate,
+  requireCitizenRole,
+  requireActiveMode("USER"),
+  donationController.getDonationStatus
+);
 
-// Authenticated route: Retry donation payment
-router.post(ApiEndpoints.DONATIONS.RETRY, authenticate, donationController.retryPayment);
+// Authenticated citizen route: Retry donation payment
+router.post(
+  ApiEndpoints.DONATIONS.RETRY,
+  authenticate,
+  requireCitizenRole,
+  requireActiveMode("USER"),
+  donationController.retryPayment
+);
 
 export default router;

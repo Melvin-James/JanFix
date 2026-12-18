@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { Navigate } from "react-router-dom";
 
-import { useAuthStore } from "../store/authStore";
+import { useAcknowledgeAuthenticatedSession, useAuthStore } from "../store/authStore";
 
 import LoadingSpinner from "../components/LoadingSpinner";
 
@@ -18,6 +18,11 @@ function RoleProtectedRoute({ children, allowedRoles }: RoleProtectedRouteProps)
     const user = useAuthStore((state) => state.user);
 
     const isAuthLoading = useAuthStore((state) => state.isAuthLoading);
+
+    const isAuthorized = Boolean(
+        !isAuthLoading && user && user.roles.some((role) => allowedRoles.includes(role))
+    );
+    useAcknowledgeAuthenticatedSession(isAuthorized, user?.id);
 
     if (isAuthLoading) { return <LoadingSpinner /> }
 

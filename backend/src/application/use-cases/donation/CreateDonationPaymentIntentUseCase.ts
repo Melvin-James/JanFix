@@ -8,6 +8,8 @@ import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
 import { ProposalFundingType } from "../../../domain/enums/ProposalFundingType.ts";
 import { DonationStatus } from "../../../domain/enums/DonationStatus.ts";
 import { PaymentProvider } from "../../../domain/enums/PaymentProvider.ts";
+import { Role } from "../../../domain/enums/Role.ts";
+import { AppMessages } from "../../../shared/constants/messages.ts";
 import type { PrivateIssueAccessPolicy } from "../../services/PrivateIssueAccessPolicy.ts";
 import type {
   CreateDonationIntentInput,
@@ -83,6 +85,10 @@ export class CreateDonationPaymentIntentUseCase {
     const user = await this._userRepository.findById(userId);
     if (!user || !user.id) {
       throw new ApiError(HttpStatusCode.NOT_FOUND, "User profile not found.");
+    }
+
+    if (user.roles?.includes(Role.ADMIN)) {
+      throw new ApiError(HttpStatusCode.FORBIDDEN, AppMessages.ERROR.FORBIDDEN);
     }
 
     const authoritativeDonorName = user.fullName?.trim() || "Community Contributor";
