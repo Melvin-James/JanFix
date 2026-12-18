@@ -10,6 +10,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { useAuthStore } from "../../../../store/authStore";
+import { performSessionLogout } from "../../../../utils/auth";
 import { logoutUser, switchMode } from "../../../auth/services/authService";
 import { NotificationBell } from "../../../notifications/components/NotificationBell";
 import toast from "react-hot-toast";
@@ -61,13 +62,11 @@ export default function ProviderHeader({
 
   const handleLogout = async () => {
     setDropdownOpen(false);
-    try {
-      await logoutUser();
-      clearAuth();
-      navigate("/login");
-    } catch (error) {
-      console.error("Logout failed:", error);
-    }
+    await performSessionLogout({
+      logoutRequest: logoutUser,
+      clearAuth,
+      navigate,
+    });
   };
 
   const handleProfileClick = () => {

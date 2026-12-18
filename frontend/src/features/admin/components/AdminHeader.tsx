@@ -7,6 +7,7 @@ import {
 import { ChevronDown, LogOut, Menu, User, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useAuthStore } from "../../../store/authStore";
+import { performSessionLogout } from "../../../utils/auth";
 import { logoutUser } from "../../auth/services/authService";
 import { NotificationBell } from "../../notifications/components/NotificationBell";
 import { getAdminInitials } from "../utils/accountDisplay";
@@ -102,13 +103,11 @@ export default function AdminHeader({ sidebarOpen, onToggleSidebar }: AdminHeade
 
   const handleLogout = async () => {
     setDropdownOpen(false);
-    try {
-      await logoutUser();
-      clearAuth();
-      navigate("/login");
-    } catch (error) {
-      console.error(error);
-    }
+    await performSessionLogout({
+      logoutRequest: logoutUser,
+      clearAuth,
+      navigate,
+    });
   };
 
   return (

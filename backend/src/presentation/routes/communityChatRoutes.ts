@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { authenticate } from "../middlewares/authMiddleware.ts";
+import { requireCitizenRole } from "../middlewares/roleMiddleware.ts";
 import { requireActiveMode } from "../middlewares/activeModeMiddleware.ts";
 import { ApiEndpoints } from "../../shared/constants/apiEndpoints.ts";
 import { UserRepository } from "../../infrastructure/repositories/UserRepository.ts";
@@ -50,6 +51,7 @@ const communityChatController = new CommunityChatController(
 router.get(
     ApiEndpoints.COMMUNITY_ACTIVITIES.CHAT,
     authenticate,
+    requireCitizenRole,
     requireActiveMode("USER"),
     communityChatController.getChatRoom
 );
@@ -57,6 +59,7 @@ router.get(
 router.get(
     ApiEndpoints.COMMUNITY_ACTIVITIES.MESSAGES,
     authenticate,
+    requireCitizenRole,
     requireActiveMode("USER"),
     communityChatController.getMessages
 );

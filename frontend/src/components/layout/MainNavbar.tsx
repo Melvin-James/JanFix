@@ -11,6 +11,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
+import { performSessionLogout } from "../../utils/auth";
 import {
   logoutUser,
   switchMode,
@@ -76,14 +77,12 @@ function MainNavbar({ onToggleSidebar, sidebarOpen = false }: MainNavbarProps) {
   }, [dropdownOpen]);
 
   const handleLogout = async () => {
-    try {
-      setDropdownOpen(false);
-      await logoutUser();
-      navigate("/login", { replace: true, state: null });
-      clearAuth();
-    } catch (error) {
-      console.error("Logout failed:", error);
-    }
+    setDropdownOpen(false);
+    await performSessionLogout({
+      logoutRequest: logoutUser,
+      clearAuth,
+      navigate,
+    });
   };
 
   const isApprovedProvider = Boolean(user?.providerAccess?.isApproved);

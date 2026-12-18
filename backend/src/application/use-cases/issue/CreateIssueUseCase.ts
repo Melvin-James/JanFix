@@ -11,6 +11,7 @@ import ApiError from "../../../shared/utils/apiError.ts";
 import { HttpStatusCode } from "../../../shared/enums/HttpStatusCode.ts";
 import { AppMessages } from "../../../shared/constants/messages.ts";
 import { AccountStatus } from "../../../domain/enums/AccountStatus.ts";
+import { Role } from "../../../domain/enums/Role.ts";
 
 import type { IStorageService } from "../../services/IStorageService.ts";
 import { refreshUploadedFileUrls } from "../../services/refreshUploadedFileUrls.ts";
@@ -32,6 +33,10 @@ export class CreateIssueUseCase implements ICreateIssueUseCase {
 
         if (user.accountStatus === AccountStatus.BLOCKED) {
             throw new ApiError(HttpStatusCode.FORBIDDEN, AppMessages.ERROR.ACCOUNT_BLOCKED);
+        }
+
+        if (user.roles?.includes(Role.ADMIN)) {
+            throw new ApiError(HttpStatusCode.FORBIDDEN, AppMessages.ERROR.FORBIDDEN);
         }
 
         // 2. Verify Category exists and is active

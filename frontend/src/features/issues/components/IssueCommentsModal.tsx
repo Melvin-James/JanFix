@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { Issue, IssueComment } from "../types/issue";
 import { useAuthStore } from "../../../store/authStore";
+import { hasRole } from "../../../utils/auth";
 import { getIssueComments, createIssueComment } from "../services/issueService";
 import {
   isIssueInteractionOpen,
@@ -24,6 +25,7 @@ export interface IssueCommentsModalProps {
   onClose: () => void;
   issue: Issue;
   onCommentCountChange?: (newCount: number) => void;
+  readOnly?: boolean;
 }
 
 const MAX_COMMENT_LENGTH = 1000;
@@ -33,8 +35,12 @@ export const IssueCommentsModal: React.FC<IssueCommentsModalProps> = ({
   onClose,
   issue,
   onCommentCountChange,
+  readOnly = false,
 }) => {
   const user = useAuthStore((state) => state.user);
+  const activeMode = useAuthStore((state) => state.activeMode);
+  const canPostComment =
+    !readOnly && (!user || (!hasRole(user, "ADMIN") && activeMode === "USER"));
 
   const [comments, setComments] = useState<IssueComment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -358,7 +364,11 @@ export const IssueCommentsModal: React.FC<IssueCommentsModalProps> = ({
             </div>
           )}
 
-          {isInteractionOpen ? (
+          {!canPostComment ? (
+            <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600">
+              <span>Read-only moderation view.</span>
+            </div>
+          ) : isInteractionOpen ? (
             <form onSubmit={handleSubmitComment} className="space-y-2">
               <div className="relative">
                 <textarea

@@ -8,6 +8,8 @@ import type { User } from "../../../domain/entities/User.ts";
 import type { CommunityChatRoom } from "../../../domain/entities/CommunityChatRoom.ts";
 import { AccountStatus } from "../../../domain/enums/AccountStatus.ts";
 import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
+import { Role } from "../../../domain/enums/Role.ts";
+import { AppMessages } from "../../../shared/constants/messages.ts";
 import ApiError from "../../../shared/utils/apiError.ts";
 import { HttpStatusCode } from "../../../shared/enums/HttpStatusCode.ts";
 
@@ -54,6 +56,10 @@ export class AuthorizeCommunityChatAccessUseCase {
 
         if (user.accountStatus === AccountStatus.BLOCKED) {
             throw new ApiError(HttpStatusCode.FORBIDDEN, "Your account has been blocked");
+        }
+
+        if (user.roles?.includes(Role.ADMIN)) {
+            throw new ApiError(HttpStatusCode.FORBIDDEN, AppMessages.ERROR.FORBIDDEN);
         }
 
         const issue = await this._issueRepository.findById(issueId);

@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 
 import { useAuthStore } from "../../../store/authStore";
+import { performSessionLogout } from "../../../utils/auth";
 import { logoutUser } from "../../auth/services/authService";
 
 interface ProviderOnboardingNavbarProps {
@@ -17,13 +18,11 @@ function ProviderOnboardingNavbar({
   const clearAuth = useAuthStore((state) => state.clearAuth);
 
   const handleLogout = async () => {
-    try {
-      await logoutUser();
-      clearAuth();
-      navigate("/login");
-    } catch (error) {
-      console.error(error);
-    }
+    await performSessionLogout({
+      logoutRequest: logoutUser,
+      clearAuth,
+      navigate,
+    });
   };
 
   return (

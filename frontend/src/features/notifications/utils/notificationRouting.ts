@@ -112,7 +112,7 @@ export function getNotificationDestination(
   }
 
   if (item.issueId) {
-    if (isAdminContext) {
+    if (adminView) {
       return {
         to: `/admin/issues/${item.issueId}`,
         label: "View Issue",

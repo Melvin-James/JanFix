@@ -565,6 +565,8 @@ export const AdminIssueDetailsPage: React.FC = () => {
       {/* Core Issue Presentation Details */}
       <IssueDetailsContent
         issue={issue}
+        showJoinActivity={false}
+        allowDonationActions={false}
         actions={
           <div className="flex items-center gap-3">
             <button
@@ -619,6 +621,7 @@ export const AdminIssueDetailsPage: React.FC = () => {
         isOpen={isCommentsOpen}
         onClose={() => setIsCommentsOpen(false)}
         issue={issue}
+        readOnly={true}
       />
 
       {/* Completion Approve Confirmation Modal */}
