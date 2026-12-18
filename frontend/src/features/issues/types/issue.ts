@@ -238,6 +238,8 @@ export interface Issue {
   timelineEvents?: IssueTimelineEvent[];
   isCommunityIssue?: boolean;
   communityParticipantCount?: number;
+  upvoteCount?: number;
+  hasUpvoted?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }

@@ -10,7 +10,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { useAuthStore } from "../store/authStore";
 import { switchMode } from "../features/auth/services/authService";
 import { useProviderOnboardingStore } from "../features/provider/store/providerOnboardingStore";
@@ -19,10 +19,11 @@ import { IssueCard } from "../features/issues/components/IssueCard";
 import { HomepageMapPreview } from "../features/issues/components/home/HomepageMapPreview";
 import { HomepagePublicStats } from "../features/issues/components/home/HomepagePublicStats";
 import { FeaturedCommunityActivity } from "../features/issues/components/home/FeaturedCommunityActivity";
-import { LoadingState } from "../components/UI/LoadingState";
 import { ErrorState } from "../components/UI/ErrorState";
 import { getFeedIssues } from "../features/issues/services/issueService";
 import type { Issue } from "../features/issues/types/issue";
+import { useIntersectionObserver } from "../hooks/useIntersectionObserver";
+import { useDeferredFetch } from "../hooks/useDeferredFetch";
 import MainLayout from "../layouts/MainLayout";
 
 function HomePage() {
@@ -51,47 +52,40 @@ function HomePage() {
   };
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [recentReportedIssue, setRecentReportedIssue] = useState<Issue | null>(null);
-  const [recentIssues, setRecentIssues] = useState<Issue[]>([]);
-  const [recentLoading, setRecentLoading] = useState(true);
-  const [recentError, setRecentError] = useState("");
   const [homeRefreshTrigger, setHomeRefreshTrigger] = useState(0);
 
-  const fetchRecentIssues = useCallback(() => {
-    setRecentLoading(true);
-    setRecentError("");
-    getFeedIssues({ page: 1, pageSize: 4 })
-      .then((response) => {
-        setRecentIssues(response.issues);
-      })
-      .catch((err) => {
-        console.error("Failed to load recent issues on homepage", err);
-        setRecentError("Failed to load recent community issues.");
-      })
-      .finally(() => {
-        setRecentLoading(false);
-      });
+  const { ref: recentIssuesRef, hasIntersected: recentHasIntersected } =
+    useIntersectionObserver<HTMLElement>();
+
+  const loadRecentIssues = useCallback(async (signal: AbortSignal) => {
+    const response = await getFeedIssues({ page: 1, pageSize: 4 }, signal);
+    return response.issues;
   }, []);
 
-  useEffect(() => {
-    let isMounted = true;
-    getFeedIssues({ page: 1, pageSize: 4 })
-      .then((response) => {
-        if (!isMounted) return;
-        setRecentIssues(response.issues);
-      })
-      .catch((err) => {
-        if (!isMounted) return;
-        console.error("Failed to load recent issues on homepage", err);
-        setRecentError("Failed to load recent community issues.");
-      })
-      .finally(() => {
-        if (isMounted) setRecentLoading(false);
-      });
+  const {
+    data: recentIssues,
+    setData: setRecentIssues,
+    loading: recentLoading,
+    error: recentError,
+    retry: retryRecentIssues,
+  } = useDeferredFetch<Issue[]>({
+    enabled: recentHasIntersected,
+    fetcher: loadRecentIssues,
+    initialData: [],
+    refreshTrigger: homeRefreshTrigger,
+    errorMessage: "Failed to load recent community issues.",
+  });
 
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+  const handleRecentIssueVoteChange = useCallback(
+    (issueId: string, hasUpvoted: boolean, upvoteCount: number) => {
+      setRecentIssues((prev) =>
+        prev.map((item) =>
+          item.id === issueId ? { ...item, hasUpvoted, upvoteCount } : item
+        )
+      );
+    },
+    [setRecentIssues]
+  );
 
   const steps = [
     { icon: AlertCircle, title: "Report", desc: "Snap a photo and pin the location of any civic issue in seconds." },
@@ -176,10 +170,17 @@ function HomePage() {
         </section>
 
         {/* Recently Reported Issues */}
-        <section className="space-y-6">
+        <section
+          ref={recentIssuesRef}
+          aria-labelledby="recent-issues-heading"
+          className="space-y-6"
+        >
           <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
             <div>
-              <h2 className="text-2xl font-bold tracking-tight text-slate-900">
+              <h2
+                id="recent-issues-heading"
+                className="text-2xl font-bold tracking-tight text-slate-900"
+              >
                 Recently Reported Issues
               </h2>
               <p className="mt-1 text-sm text-slate-600">
@@ -195,13 +196,36 @@ function HomePage() {
             </Link>
           </div>
 
-          {recentLoading ? (
-            <div className="py-12">
-              <LoadingState message="Loading recent issues..." />
+          {!recentHasIntersected || recentLoading ? (
+            <div
+              role="status"
+              aria-label="Loading recent community issues"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6"
+            >
+              <span className="sr-only">Loading recent issues...</span>
+              {[0, 1, 2, 3].map((idx) => (
+                <div
+                  key={idx}
+                  className="h-80 animate-pulse rounded-xl border border-slate-200 bg-white p-4"
+                >
+                  <div className="h-36 w-full rounded-lg bg-slate-200" />
+                  <div className="mt-4 h-4 w-3/4 rounded bg-slate-200" />
+                  <div className="mt-2 h-3 w-full rounded bg-slate-100" />
+                  <div className="mt-2 h-3 w-2/3 rounded bg-slate-100" />
+                </div>
+              ))}
             </div>
           ) : recentError ? (
             <div className="rounded-xl border border-red-200 bg-white p-6 shadow-xs text-center">
-              <ErrorState message={recentError} />
+              <ErrorState message={recentError} className="p-2" />
+              <button
+                type="button"
+                onClick={retryRecentIssues}
+                className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Retry</span>
+              </button>
             </div>
           ) : recentIssues.length === 0 ? (
             <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-xs">
@@ -212,7 +236,11 @@ function HomePage() {
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
               {recentIssues.map((issue) => (
-                <IssueCard key={issue.id} issue={issue} />
+                <IssueCard
+                  key={issue.id}
+                  issue={issue}
+                  onVoteChange={handleRecentIssueVoteChange}
+                />
               ))}
             </div>
           )}
@@ -226,8 +254,8 @@ function HomePage() {
       <HomepagePublicStats refreshTrigger={homeRefreshTrigger} />
 
       <div className="mx-auto max-w-7xl px-6 py-16 space-y-16">
-        {/* Featured Community Activity */}
-        <FeaturedCommunityActivity refreshTrigger={homeRefreshTrigger} />
+        {/* Featured Community Activity (not triggered by regular citizen issue reports) */}
+        <FeaturedCommunityActivity />
 
         {/* Become a Service Provider CTA */}
         <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 p-8 text-white shadow-lg md:p-12">
@@ -307,7 +335,6 @@ function HomePage() {
           onClose={() => setIsReportModalOpen(false)}
           onSuccess={(created) => {
             setRecentReportedIssue(created);
-            fetchRecentIssues();
             setHomeRefreshTrigger((prev) => prev + 1);
           }}
         />

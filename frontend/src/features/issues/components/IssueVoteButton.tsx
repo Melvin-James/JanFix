@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useRef, useState, useCallback } from "react";
 import { ThumbsUp, Loader2 } from "lucide-react";
 import type { Issue } from "../types/issue";
 import { useAuthStore } from "../../../store/authStore";
@@ -8,6 +8,7 @@ import {
   getIssueUpvoteStatus,
 } from "../services/issueService";
 import { isIssueInteractionOpen } from "../utils/issueEligibility";
+import { isRequestCanceled } from "../../../hooks/useDeferredFetch";
 
 export interface IssueVoteButtonProps {
   issue: Issue;
@@ -25,11 +26,37 @@ export const IssueVoteButton: React.FC<IssueVoteButtonProps> = ({
   onVoteChange,
 }) => {
   const user = useAuthStore((state) => state.user);
+  const currentUserId = user?.id ?? null;
 
-  const [hasUpvoted, setHasUpvoted] = useState(false);
-  const [upvoteCount, setUpvoteCount] = useState(0);
+  const hasSuppliedVoteData =
+    typeof issue.upvoteCount === "number" &&
+    Number.isFinite(issue.upvoteCount) &&
+    typeof issue.hasUpvoted === "boolean";
+
+  const [hasUpvoted, setHasUpvoted] = useState<boolean>(() =>
+    hasSuppliedVoteData ? Boolean(issue.hasUpvoted) : false
+  );
+  const [upvoteCount, setUpvoteCount] = useState<number>(() =>
+    hasSuppliedVoteData ? Math.max(0, issue.upvoteCount ?? 0) : 0
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const isMountedRef = useRef(true);
+  const lastAuthUserIdRef = useRef<string | null>(currentUserId);
+  const staleIssueRef = useRef<Issue | null>(null);
+  const prevPropSnapshotRef = useRef<{
+    issueId: string;
+    upvoteCount?: number;
+    hasUpvoted?: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Check ownership
   const isOwner = Boolean(user?.id && issue.createdBy && user.id === issue.createdBy);
@@ -37,26 +64,79 @@ export const IssueVoteButton: React.FC<IssueVoteButtonProps> = ({
   // Check 24-hour interaction deadline
   const isInteractionOpen = isIssueInteractionOpen(issue.createdAt);
 
-  // Fetch initial upvote status when issue ID or user changes
+  // Sync supplied vote state or fall back to individual status lookup when absent / user switched
   useEffect(() => {
-    let isMounted = true;
     if (!issue.id) return;
 
-    getIssueUpvoteStatus(issue.id)
+    const authUserChanged = lastAuthUserIdRef.current !== currentUserId;
+    if (authUserChanged) {
+      lastAuthUserIdRef.current = currentUserId;
+      staleIssueRef.current = issue;
+      setHasUpvoted(false);
+      setErrorMessage(null);
+    }
+
+    const recoveredFromStaleAuth =
+      staleIssueRef.current !== null && staleIssueRef.current !== issue;
+    if (recoveredFromStaleAuth) {
+      staleIssueRef.current = null;
+    }
+
+    const prevSnapshot = prevPropSnapshotRef.current;
+    const propFieldsChanged =
+      !prevSnapshot ||
+      prevSnapshot.issueId !== issue.id ||
+      prevSnapshot.upvoteCount !== issue.upvoteCount ||
+      prevSnapshot.hasUpvoted !== issue.hasUpvoted;
+
+    prevPropSnapshotRef.current = {
+      issueId: issue.id,
+      upvoteCount: issue.upvoteCount,
+      hasUpvoted: issue.hasUpvoted,
+    };
+
+    const isStaleSuppliedIssue = staleIssueRef.current === issue;
+
+    if (hasSuppliedVoteData && !isStaleSuppliedIssue) {
+      if (propFieldsChanged || recoveredFromStaleAuth) {
+        setHasUpvoted(Boolean(issue.hasUpvoted));
+        setUpvoteCount(Math.max(0, issue.upvoteCount ?? 0));
+      }
+      return;
+    }
+
+    if (!currentUserId) {
+      setHasUpvoted(false);
+      if (hasSuppliedVoteData && propFieldsChanged) {
+        setUpvoteCount(Math.max(0, issue.upvoteCount ?? 0));
+      }
+      return;
+    }
+
+    const controller = new AbortController();
+
+    getIssueUpvoteStatus(issue.id, controller.signal)
       .then((data) => {
-        if (!isMounted) return;
+        if (!isMountedRef.current || controller.signal.aborted) return;
         setHasUpvoted(Boolean(data.hasUpvoted));
         setUpvoteCount(data.upvoteCount ?? 0);
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
+        if (
+          !isMountedRef.current ||
+          controller.signal.aborted ||
+          isRequestCanceled(err)
+        ) {
+          return;
+        }
         // If unauthenticated or private issue without permission, fail silently for status
         console.debug("Failed to fetch initial upvote status:", err);
       });
 
     return () => {
-      isMounted = false;
+      controller.abort();
     };
-  }, [issue.id, user?.id]);
+  }, [issue, hasSuppliedVoteData, currentUserId]);
 
   const handleVoteToggle = useCallback(
     async (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -80,16 +160,22 @@ export const IssueVoteButton: React.FC<IssueVoteButtonProps> = ({
 
       if (isSubmitting) return;
 
+      const prevHasUpvoted = hasUpvoted;
+      const prevCount = upvoteCount;
+      const nextHasUpvoted = !prevHasUpvoted;
+      const nextCount = Math.max(0, prevCount + (nextHasUpvoted ? 1 : -1));
+
       setIsSubmitting(true);
       setErrorMessage(null);
+      setHasUpvoted(nextHasUpvoted);
+      setUpvoteCount(nextCount);
 
       try {
-        let response;
-        if (hasUpvoted) {
-          response = await removeIssueUpvote(issue.id);
-        } else {
-          response = await addIssueUpvote(issue.id);
-        }
+        const response = prevHasUpvoted
+          ? await removeIssueUpvote(issue.id)
+          : await addIssueUpvote(issue.id);
+
+        if (!isMountedRef.current) return;
 
         const resolvedHasUpvoted = Boolean(response.hasUpvoted);
         const resolvedCount = response.upvoteCount;
@@ -98,23 +184,17 @@ export const IssueVoteButton: React.FC<IssueVoteButtonProps> = ({
         setUpvoteCount(resolvedCount);
         onVoteChange?.(resolvedHasUpvoted, resolvedCount);
       } catch (err: unknown) {
+        if (!isMountedRef.current) return;
         const serverMsg =
           (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
           "Failed to update vote. Please try again.";
         setErrorMessage(serverMsg);
-
-        // Reconcile with actual server status
-        try {
-          const freshStatus = await getIssueUpvoteStatus(issue.id);
-          setHasUpvoted(Boolean(freshStatus.hasUpvoted));
-          setUpvoteCount(freshStatus.upvoteCount);
-        } catch {
-          // Revert optimistic values on failure
-          setHasUpvoted(hasUpvoted);
-          setUpvoteCount(upvoteCount);
-        }
+        setHasUpvoted(prevHasUpvoted);
+        setUpvoteCount(prevCount);
       } finally {
-        setIsSubmitting(false);
+        if (isMountedRef.current) {
+          setIsSubmitting(false);
+        }
       }
     },
     [user, isOwner, isInteractionOpen, hasUpvoted, isSubmitting, upvoteCount, issue.id, onVoteChange]

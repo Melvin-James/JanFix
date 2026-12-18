@@ -131,6 +131,17 @@ export const IssueFeedPage: React.FC = () => {
     setCurrentPage(1);
   };
 
+  const handleIssueVoteChange = useCallback(
+    (issueId: string, hasUpvoted: boolean, upvoteCount: number) => {
+      setIssues((prev) =>
+        prev.map((item) =>
+          item.id === issueId ? { ...item, hasUpvoted, upvoteCount } : item
+        )
+      );
+    },
+    []
+  );
+
   const handleClearFilters = () => {
     setSearch("");
     setDebouncedSearch("");
@@ -355,7 +366,11 @@ export const IssueFeedPage: React.FC = () => {
             {/* 4 Cards per row on wide screens */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
               {issues.map((issue) => (
-                <IssueCard key={issue.id} issue={issue} />
+                <IssueCard
+                  key={issue.id}
+                  issue={issue}
+                  onVoteChange={handleIssueVoteChange}
+                />
               ))}
             </div>
 
