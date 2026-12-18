@@ -63,20 +63,26 @@ export const getMyIssues = async (
 };
 
 export const getFeedIssues = async (
-  params?: FeedIssuesParams
+  params?: FeedIssuesParams,
+  signal?: AbortSignal
 ): Promise<FeedIssuesResponse> => {
   const response = await axiosInstance.get<FeedIssuesResponse>("/issues", {
     params,
+    ...(signal ? { signal } : {}),
   });
   return response.data;
 };
 
 export const getCommunityActivities = async (
-  params?: FeedIssuesParams
+  params?: FeedIssuesParams,
+  signal?: AbortSignal
 ): Promise<FeedIssuesResponse> => {
   const response = await axiosInstance.get<FeedIssuesResponse>(
     "/issues/community-activities",
-    { params }
+    {
+      params,
+      ...(signal ? { signal } : {}),
+    }
   );
   return response.data;
 };
@@ -91,8 +97,14 @@ export const removeIssueUpvote = async (issueId: string): Promise<UpvoteStateRes
   return response.data;
 };
 
-export const getIssueUpvoteStatus = async (issueId: string): Promise<UpvoteStateResponse> => {
-  const response = await axiosInstance.get<UpvoteStateResponse>(`/issues/${issueId}/upvote`);
+export const getIssueUpvoteStatus = async (
+  issueId: string,
+  signal?: AbortSignal
+): Promise<UpvoteStateResponse> => {
+  const response = await axiosInstance.get<UpvoteStateResponse>(
+    `/issues/${issueId}/upvote`,
+    signal ? { signal } : undefined
+  );
   return response.data;
 };
 
@@ -180,18 +192,25 @@ export const addPrivateIssueMembers = async (
 };
 
 export const getPublicMapIssues = async (
-  params?: PublicMapIssuesParams
+  params?: PublicMapIssuesParams,
+  signal?: AbortSignal
 ): Promise<PublicMapIssuesResponse> => {
   const response = await axiosInstance.get<PublicMapIssuesResponse>(
     "/issues/public-map",
-    { params }
+    {
+      params,
+      ...(signal ? { signal } : {}),
+    }
   );
   return response.data;
 };
 
-export const getPublicIssueStats = async (): Promise<PublicIssueStats> => {
+export const getPublicIssueStats = async (
+  signal?: AbortSignal
+): Promise<PublicIssueStats> => {
   const response = await axiosInstance.get<PublicIssueStatsResponse>(
-    "/issues/public-stats"
+    "/issues/public-stats",
+    signal ? { signal } : undefined
   );
   return response.data.stats;
 };

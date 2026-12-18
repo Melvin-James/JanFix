@@ -1,21 +1,16 @@
 import type { IIssueRepository, IssueFilters } from "../../../domain/interface/IIssueRepository.ts";
-
+import type { IIssueVoteRepository } from "../../../domain/interface/IIssueVoteRepository.ts";
 import type { IStorageService } from "../../services/IStorageService.ts";
-
-import { refreshUploadedFileUrls } from "../../services/refreshUploadedFileUrls.ts";
-
+import { mapAndEnrichIssueList } from "../../services/enrichIssuesWithVoteSummaries.ts";
 import type { IssueResponseDTO } from "../../dto/issue/IssueResponseDTO.ts";
-
 import type { IGetUserIssuesUseCase } from "../usecase interfaces/issue/IGetUserIssuesUseCase.ts";
-
 import type { PaginatedResult } from "../../../shared/types/Pagination.ts";
-
-import { IssueAppMapper } from "../../mappers/IssueAppMapper.ts";
 
 export class GetUserIssuesUseCase implements IGetUserIssuesUseCase {
     constructor(
         private readonly _issueRepository: IIssueRepository,
-        private readonly _storageService: IStorageService
+        private readonly _storageService: IStorageService,
+        private readonly _issueVoteRepository?: IIssueVoteRepository
     ) {}
 
     async execute(
@@ -26,20 +21,12 @@ export class GetUserIssuesUseCase implements IGetUserIssuesUseCase {
     ): Promise<PaginatedResult<IssueResponseDTO>> {
         const paginated = await this._issueRepository.findByUserId(userId, page, pageSize, filters);
 
-        const items = await Promise.all(
-            paginated.items.map(async (issue) => {
-                const response = IssueAppMapper.toResponse(issue, {
-                    includeRejectionReason: true,
-                });
-                
-                return {
-                    ...response,
-                    images: await refreshUploadedFileUrls(
-                        response.images, 
-                        this._storageService
-                    ),
-                };
-            })
+        const items = await mapAndEnrichIssueList(
+            paginated.items,
+            this._storageService,
+            this._issueVoteRepository,
+            userId,
+            { includeRejectionReason: true }
         );
 
         return {

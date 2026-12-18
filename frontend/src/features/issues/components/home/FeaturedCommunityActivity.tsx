@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
   Calendar,
   MapPin,
+  RefreshCw,
   Sparkles,
   Tag,
   Users,
@@ -18,6 +19,8 @@ import {
   formatScheduledDateTime,
 } from "../../../../utils/date";
 import { IssueStatusChip } from "../IssueStatusChip";
+import { useIntersectionObserver } from "../../../../hooks/useIntersectionObserver";
+import { useDeferredFetch } from "../../../../hooks/useDeferredFetch";
 
 export interface FeaturedCommunityActivityProps {
   refreshTrigger?: number;
@@ -26,49 +29,74 @@ export interface FeaturedCommunityActivityProps {
 export const FeaturedCommunityActivity: React.FC<
   FeaturedCommunityActivityProps
 > = ({ refreshTrigger = 0 }) => {
-  const [activity, setActivity] = useState<Issue | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
   const [imageError, setImageError] = useState<boolean>(false);
+  const { ref: sectionRef, hasIntersected } =
+    useIntersectionObserver<HTMLElement>();
 
-  useEffect(() => {
-    let isMounted = true;
-    setLoading(true);
+  const fetchFeaturedActivity = useCallback(async (signal: AbortSignal) => {
+    const response = await getCommunityActivities(
+      {
+        page: 1,
+        pageSize: 10,
+        visibility: "PUBLIC",
+      },
+      signal
+    );
+    return selectFeaturedCommunityActivity(response.issues ?? []);
+  }, []);
+
+  const handleSuccess = useCallback(() => {
     setImageError(false);
+  }, []);
 
-    getCommunityActivities({
-      page: 1,
-      pageSize: 10,
-      visibility: "PUBLIC",
-    })
-      .then((response) => {
-        if (!isMounted) return;
-        const selected = selectFeaturedCommunityActivity(response.issues ?? []);
-        setActivity(selected);
-      })
-      .catch((err) => {
-        if (!isMounted) return;
-        console.error("Failed to load featured community activity", err);
-        setActivity(null);
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
+  const {
+    data: activity,
+    loading,
+    error,
+    retry,
+  } = useDeferredFetch<Issue | null>({
+    enabled: hasIntersected,
+    fetcher: fetchFeaturedActivity,
+    initialData: null,
+    refreshTrigger,
+    errorMessage: "Unable to load featured community activity right now.",
+    onSuccess: handleSuccess,
+  });
 
-    return () => {
-      isMounted = false;
-    };
-  }, [refreshTrigger]);
-
-  if (loading) {
+  if (!hasIntersected || loading) {
     return (
-      <section aria-label="Loading featured community activity" className="space-y-4">
+      <section
+        ref={sectionRef}
+        aria-label="Loading featured community activity"
+        className="space-y-4"
+      >
         <div className="h-7 w-64 animate-pulse rounded bg-slate-200" />
         <div className="h-64 w-full animate-pulse rounded-2xl border border-slate-200 bg-white" />
       </section>
     );
   }
 
-  // Hide cleanly when no eligible public community activity exists or API fails
+  if (error) {
+    return (
+      <section
+        ref={sectionRef}
+        aria-label="Featured community activity error"
+        className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-xs"
+      >
+        <p className="text-sm font-semibold text-slate-800">{error}</p>
+        <button
+          type="button"
+          onClick={retry}
+          className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+        >
+          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Retry</span>
+        </button>
+      </section>
+    );
+  }
+
+  // Hide cleanly when no eligible public community activity exists
   if (!activity) {
     return null;
   }

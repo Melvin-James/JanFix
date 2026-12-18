@@ -1,6 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback } from "react";
+import { RefreshCw } from "lucide-react";
 import { getPublicIssueStats } from "../../services/issueService";
 import type { PublicIssueStats } from "../../types/issue";
+import { useIntersectionObserver } from "../../../../hooks/useIntersectionObserver";
+import { useDeferredFetch } from "../../../../hooks/useDeferredFetch";
 
 export interface HomepagePublicStatsProps {
   refreshTrigger?: number;
@@ -9,33 +12,26 @@ export interface HomepagePublicStatsProps {
 export const HomepagePublicStats: React.FC<HomepagePublicStatsProps> = ({
   refreshTrigger = 0,
 }) => {
-  const [stats, setStats] = useState<PublicIssueStats | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<boolean>(false);
+  const { ref: sectionRef, hasIntersected } =
+    useIntersectionObserver<HTMLElement>();
 
-  useEffect(() => {
-    let isMounted = true;
-    setLoading(true);
-    setError(false);
+  const fetchStats = useCallback(
+    (signal: AbortSignal) => getPublicIssueStats(signal),
+    []
+  );
 
-    getPublicIssueStats()
-      .then((data) => {
-        if (!isMounted) return;
-        setStats(data);
-      })
-      .catch((err) => {
-        if (!isMounted) return;
-        console.error("Failed to load public homepage statistics", err);
-        setError(true);
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [refreshTrigger]);
+  const {
+    data: stats,
+    loading,
+    error,
+    retry,
+  } = useDeferredFetch<PublicIssueStats | null>({
+    enabled: hasIntersected,
+    fetcher: fetchStats,
+    initialData: null,
+    refreshTrigger,
+    errorMessage: "Live public civic statistics are currently unavailable.",
+  });
 
   const items = stats
     ? [
@@ -64,11 +60,12 @@ export const HomepagePublicStats: React.FC<HomepagePublicStatsProps> = ({
 
   return (
     <section
+      ref={sectionRef}
       aria-label="Community civic statistics"
       className="bg-slate-900 py-10 text-white"
     >
       <div className="mx-auto max-w-7xl px-6">
-        {loading ? (
+        {!hasIntersected || loading ? (
           <div
             aria-label="Loading community statistics"
             className="grid grid-cols-2 gap-6 text-center md:grid-cols-4"
@@ -81,9 +78,19 @@ export const HomepagePublicStats: React.FC<HomepagePublicStatsProps> = ({
             ))}
           </div>
         ) : error || !stats ? (
-          <p className="text-center text-sm text-slate-300">
-            Live public civic statistics are currently unavailable.
-          </p>
+          <div className="flex flex-col items-center justify-center gap-3 text-center">
+            <p className="text-sm text-slate-300">
+              Live public civic statistics are currently unavailable.
+            </p>
+            <button
+              type="button"
+              onClick={retry}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Retry</span>
+            </button>
+          </div>
         ) : (
           <div className="grid grid-cols-2 gap-6 text-center md:grid-cols-4">
             {items.map((item) => (

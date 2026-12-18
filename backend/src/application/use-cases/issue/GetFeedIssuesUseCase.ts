@@ -1,26 +1,17 @@
 import type { IIssueRepository, IssueFilters } from "../../../domain/interface/IIssueRepository.ts";
-
+import type { IIssueVoteRepository } from "../../../domain/interface/IIssueVoteRepository.ts";
 import type { IssueResponseDTO } from "../../dto/issue/IssueResponseDTO.ts";
-
 import type { IStorageService } from "../../services/IStorageService.ts";
-
-import { refreshUploadedFileUrls } from "../../services/refreshUploadedFileUrls.ts";
-
+import { mapAndEnrichIssueList } from "../../services/enrichIssuesWithVoteSummaries.ts";
 import type { IGetFeedIssuesUseCase } from "../usecase interfaces/issue/IGetFeedIssuesUseCase.ts";
-
 import type { PaginatedResult } from "../../../shared/types/Pagination.ts";
 
-import { IssueAppMapper } from "../../mappers/IssueAppMapper.ts";
-
 export class GetFeedIssuesUseCase implements IGetFeedIssuesUseCase {
-
     constructor(
-
         private readonly _issueRepository: IIssueRepository,
-
-        private readonly _storageService: IStorageService
-
-    ) { }
+        private readonly _storageService: IStorageService,
+        private readonly _issueVoteRepository?: IIssueVoteRepository
+    ) {}
 
     async execute(
         requestingUserId: string | undefined,
@@ -35,20 +26,11 @@ export class GetFeedIssuesUseCase implements IGetFeedIssuesUseCase {
             requestingUserId
         );
 
-        const urlCache = new Map<string, string>();
-
-        const items = await Promise.all(
-            paginated.items.map(async (issue) => {
-                const response = IssueAppMapper.toResponse(issue);
-                return {
-                    ...response,
-                    images: await refreshUploadedFileUrls(
-                        response.images,
-                        this._storageService,
-                        urlCache
-                    ),
-                };
-            })
+        const items = await mapAndEnrichIssueList(
+            paginated.items,
+            this._storageService,
+            this._issueVoteRepository,
+            requestingUserId
         );
 
         return {

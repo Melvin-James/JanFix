@@ -1,10 +1,12 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, MapPin, RefreshCw } from "lucide-react";
 import { getPublicMapIssues } from "../../services/issueService";
 import type { PublicMapIssue, PublicMapSummary } from "../../types/issue";
 import { IssueStatusLegend } from "../IssueStatusLegend";
 import { IssueMap } from "../map/IssueMap";
+import { useIntersectionObserver } from "../../../../hooks/useIntersectionObserver";
+import { useDeferredFetch } from "../../../../hooks/useDeferredFetch";
 
 const HOMEPAGE_MAP_PREVIEW_LIMIT = 25;
 
@@ -16,6 +18,16 @@ const EMPTY_SUMMARY: PublicMapSummary = {
   resolved: 0,
 };
 
+interface HomepageMapData {
+  issues: PublicMapIssue[];
+  summary: PublicMapSummary;
+}
+
+const EMPTY_MAP_DATA: HomepageMapData = {
+  issues: [],
+  summary: EMPTY_SUMMARY,
+};
+
 export interface HomepageMapPreviewProps {
   refreshTrigger?: number;
 }
@@ -23,45 +35,45 @@ export interface HomepageMapPreviewProps {
 export const HomepageMapPreview: React.FC<HomepageMapPreviewProps> = ({
   refreshTrigger = 0,
 }) => {
-  const [issues, setIssues] = useState<PublicMapIssue[]>([]);
-  const [summary, setSummary] = useState<PublicMapSummary>(EMPTY_SUMMARY);
   const [selectedIssueId, setSelectedIssueId] = useState<string | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string>("");
+  const { ref: sectionRef, hasIntersected } =
+    useIntersectionObserver<HTMLElement>();
 
-  const fetchPreview = useCallback(async (signal?: { cancelled: boolean }) => {
-    setLoading(true);
-    setError("");
-    try {
-      const response = await getPublicMapIssues({
-        limit: HOMEPAGE_MAP_PREVIEW_LIMIT,
-      });
-      if (signal?.cancelled) return;
-      setIssues(Array.isArray(response.issues) ? response.issues : []);
-      setSummary(response.summary ?? EMPTY_SUMMARY);
-    } catch (err: unknown) {
-      if (signal?.cancelled) return;
-      console.error("Failed to load homepage map preview", err);
-      setError("Neighbourhood map preview is temporarily unavailable.");
-    } finally {
-      if (!signal?.cancelled) {
-        setLoading(false);
-      }
-    }
+  const fetchPreview = useCallback(async (signal: AbortSignal) => {
+    const response = await getPublicMapIssues(
+      { limit: HOMEPAGE_MAP_PREVIEW_LIMIT },
+      signal
+    );
+    return {
+      issues: Array.isArray(response.issues) ? response.issues : [],
+      summary: response.summary ?? EMPTY_SUMMARY,
+    };
   }, []);
 
-  useEffect(() => {
-    const signal = { cancelled: false };
-    fetchPreview(signal);
-    return () => {
-      signal.cancelled = true;
-    };
-  }, [fetchPreview, refreshTrigger]);
+  const { data, loading, error, retry } = useDeferredFetch<HomepageMapData>({
+    enabled: hasIntersected,
+    fetcher: fetchPreview,
+    initialData: EMPTY_MAP_DATA,
+    refreshTrigger,
+    errorMessage: "Neighbourhood map preview is temporarily unavailable.",
+  });
+
+  const issues = data.issues;
+  const summary = data.summary;
+
+  const effectiveSelectedIssueId = useMemo(
+    () =>
+      selectedIssueId && issues.some((item) => item.id === selectedIssueId)
+        ? selectedIssueId
+        : null,
+    [issues, selectedIssueId]
+  );
 
   const reportedCount = summary.reported + summary.verified;
 
   return (
     <section
+      ref={sectionRef}
       aria-label="Explore Your Neighbourhood map preview"
       className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
     >
@@ -131,7 +143,21 @@ export const HomepageMapPreview: React.FC<HomepageMapPreviewProps> = ({
 
         {/* Interactive Map Preview */}
         <div className="lg:col-span-7">
-          {error ? (
+          {!hasIntersected ? (
+            <div
+              role="status"
+              aria-label="Neighbourhood map preview placeholder"
+              className="flex h-72 sm:h-80 lg:h-[360px] flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-100 p-6 text-center animate-pulse"
+            >
+              <MapPin
+                className="h-8 w-8 text-slate-300 mb-2"
+                aria-hidden="true"
+              />
+              <p className="text-sm font-medium text-slate-500">
+                Preparing live neighbourhood map preview...
+              </p>
+            </div>
+          ) : error ? (
             <div className="flex h-72 sm:h-80 lg:h-[360px] flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-6 text-center">
               <MapPin
                 className="h-8 w-8 text-slate-400 mb-2"
@@ -145,7 +171,7 @@ export const HomepageMapPreview: React.FC<HomepageMapPreviewProps> = ({
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
                 <button
                   type="button"
-                  onClick={() => fetchPreview()}
+                  onClick={retry}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
                 >
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -163,7 +189,7 @@ export const HomepageMapPreview: React.FC<HomepageMapPreviewProps> = ({
           ) : (
             <IssueMap
               issues={issues}
-              selectedIssueId={selectedIssueId}
+              selectedIssueId={effectiveSelectedIssueId}
               onSelectIssue={(issue) =>
                 setSelectedIssueId(issue ? issue.id : null)
               }
