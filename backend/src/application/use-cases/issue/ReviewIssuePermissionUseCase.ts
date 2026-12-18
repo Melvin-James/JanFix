@@ -7,8 +7,10 @@ import { NotificationType } from "../../../domain/enums/NotificationType.ts";
 import type { IIssueRepository } from "../../../domain/interface/IIssueRepository.ts";
 import type { IProposalRepository } from "../../../domain/interface/IProposalRepository.ts";
 import type { INotificationRepository } from "../../../domain/interface/INotificationRepository.ts";
+import type { INotificationRealtimePublisher } from "../../../domain/interface/INotificationRealtimePublisher.ts";
 import { IssueModel } from "../../../infrastructure/models/IssueModel.ts";
 import { IssueMapper } from "../../../infrastructure/mappers/IssueMapper.ts";
+import { SocketNotificationPublisher } from "../../../infrastructure/socket/SocketNotificationPublisher.ts";
 
 export interface ReviewIssuePermissionInput {
     issueId: string;
@@ -21,7 +23,8 @@ export class ReviewIssuePermissionUseCase {
     constructor(
         private readonly _issueRepository: IIssueRepository,
         private readonly _proposalRepository: IProposalRepository,
-        private readonly _notificationRepository?: INotificationRepository
+        private readonly _notificationRepository?: INotificationRepository,
+        private readonly _realtimePublisher: INotificationRealtimePublisher = new SocketNotificationPublisher()
     ) {}
 
     async execute(input: ReviewIssuePermissionInput) {
@@ -144,7 +147,8 @@ export class ReviewIssuePermissionUseCase {
                 }
 
                 if (notifications.length > 0) {
-                    await this._notificationRepository.createMany(notifications);
+                    const created = await this._notificationRepository.createMany(notifications);
+                    this._realtimePublisher.publishMany(created);
                 }
             } catch {
                 // Fail-safe notification

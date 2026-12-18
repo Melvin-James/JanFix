@@ -2,6 +2,8 @@ import AppRouter from "./routes/AppRouter";
 
 import AuthInitializer from "./app/AuthInitializer";
 
+import NotificationSocketManager from "./features/notifications/components/NotificationSocketManager";
+
 import { Toaster } from "react-hot-toast";
 
 function App() {
@@ -23,6 +25,8 @@ function App() {
       />
 
       <AuthInitializer />
+
+      <NotificationSocketManager />
 
       <AppRouter />
 

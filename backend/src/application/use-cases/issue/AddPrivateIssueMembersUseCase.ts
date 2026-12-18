@@ -3,6 +3,8 @@ import type { IIssueRepository } from "../../../domain/interface/IIssueRepositor
 import type { IUserRepository } from "../../../domain/interface/IUserRepository.ts";
 import type { IPrivateIssueMemberRepository } from "../../../domain/interface/IPrivateIssueMemberRepository.ts";
 import type { INotificationRepository } from "../../../domain/interface/INotificationRepository.ts";
+import type { INotificationRealtimePublisher } from "../../../domain/interface/INotificationRealtimePublisher.ts";
+import { SocketNotificationPublisher } from "../../../infrastructure/socket/SocketNotificationPublisher.ts";
 import { IssueVisibility } from "../../../domain/enums/IssueVisibility.ts";
 import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
 import { AccountStatus } from "../../../domain/enums/AccountStatus.ts";
@@ -20,7 +22,8 @@ export class AddPrivateIssueMembersUseCase {
         private readonly _issueRepository: IIssueRepository,
         private readonly _userRepository: IUserRepository,
         private readonly _memberRepository: IPrivateIssueMemberRepository,
-        private readonly _notificationRepository: INotificationRepository
+        private readonly _notificationRepository: INotificationRepository,
+        private readonly _realtimePublisher: INotificationRealtimePublisher = new SocketNotificationPublisher()
     ) {}
 
     async execute(
@@ -102,7 +105,8 @@ export class AddPrivateIssueMembersUseCase {
                 isRead: false,
             }));
 
-            await this._notificationRepository.createMany(notifications);
+            const created = await this._notificationRepository.createMany(notifications);
+            this._realtimePublisher.publishMany(created);
         }
 
         return result;

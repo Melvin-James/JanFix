@@ -14,6 +14,14 @@ export interface SocketAuthenticatedUser {
     activeMode: string;
 }
 
+function safeDecodeCookieValue(value: string): string {
+    try {
+        return decodeURIComponent(value);
+    } catch {
+        return value;
+    }
+}
+
 function parseCookies(cookieHeader: string | undefined): Record<string, string> {
     const cookies: Record<string, string> = {};
     if (!cookieHeader) return cookies;
@@ -25,7 +33,7 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
         const key = pair.slice(0, idx).trim();
         const val = pair.slice(idx + 1).trim();
         if (key) {
-            cookies[key] = decodeURIComponent(val);
+            cookies[key] = safeDecodeCookieValue(val);
         }
     }
     return cookies;
@@ -48,6 +56,10 @@ export async function socketAuthMiddleware(
             decoded = jwtService.verifyAccessToken(token) as AccessTokenPayload;
         } catch {
             return next(new Error("INVALID_OR_EXPIRED_TOKEN"));
+        }
+
+        if (!decoded?.userId) {
+            return next(new Error("UNAUTHORIZED"));
         }
 
         const user = await userRepository.findById(decoded.userId);
