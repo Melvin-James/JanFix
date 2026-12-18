@@ -14,6 +14,7 @@ import { GetCommunityChatRoomUseCase } from "../../application/use-cases/chat/Ge
 import { SendCommunityChatMessageUseCase } from "../../application/use-cases/chat/SendCommunityChatMessageUseCase.ts";
 import ApiError from "../../shared/utils/apiError.ts";
 import logger from "../../shared/utils/logger.ts";
+import { getUserNotificationRoom } from "./socketConstants.ts";
 
 let ioInstance: SocketIOServer | null = null;
 
@@ -78,6 +79,25 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
             socket.disconnect(true);
             return;
         }
+
+        // Room membership for user notifications is strictly server-assigned from verified auth context.
+        const userRoom = getUserNotificationRoom(authUser.userId);
+        void Promise.resolve(socket.join(userRoom)).catch((err: unknown) => {
+            logger.warn(
+                {
+                    userId: authUser.userId,
+                    err: err instanceof Error ? err.message : String(err),
+                },
+                "Failed to join private user notification room"
+            );
+        });
+
+        socket.on("error", (err: Error) => {
+            logger.warn(
+                { userId: authUser.userId, err: err.message },
+                "Socket connection error"
+            );
+        });
 
         socket.on(
             "activity:join",

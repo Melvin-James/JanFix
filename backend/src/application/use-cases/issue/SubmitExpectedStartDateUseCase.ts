@@ -8,8 +8,10 @@ import { NotificationType } from "../../../domain/enums/NotificationType.ts";
 import type { IIssueRepository } from "../../../domain/interface/IIssueRepository.ts";
 import type { IProposalRepository } from "../../../domain/interface/IProposalRepository.ts";
 import type { INotificationRepository } from "../../../domain/interface/INotificationRepository.ts";
+import type { INotificationRealtimePublisher } from "../../../domain/interface/INotificationRealtimePublisher.ts";
 import type { IUserRepository } from "../../../domain/interface/IUserRepository.ts";
 import { UserRepository } from "../../../infrastructure/repositories/UserRepository.ts";
+import { SocketNotificationPublisher } from "../../../infrastructure/socket/SocketNotificationPublisher.ts";
 import { IssueModel } from "../../../infrastructure/models/IssueModel.ts";
 import { IssueMapper } from "../../../infrastructure/mappers/IssueMapper.ts";
 import { IssueAppMapper } from "../../mappers/IssueAppMapper.ts";
@@ -25,7 +27,8 @@ export class SubmitExpectedStartDateUseCase {
         private readonly _issueRepository: IIssueRepository,
         private readonly _proposalRepository: IProposalRepository,
         private readonly _notificationRepository?: INotificationRepository,
-        private readonly _userRepository: IUserRepository = new UserRepository()
+        private readonly _userRepository: IUserRepository = new UserRepository(),
+        private readonly _realtimePublisher: INotificationRealtimePublisher = new SocketNotificationPublisher()
     ) {}
 
     async execute(issueId: string, providerUserId: string, expectedStartDateInput: Date | string) {
@@ -124,7 +127,7 @@ export class SubmitExpectedStartDateUseCase {
                 );
 
                 if (eligibleAdminIds.length > 0) {
-                    await this._notificationRepository.createMany(
+                    const created = await this._notificationRepository.createMany(
                         eligibleAdminIds.map((adminId) => ({
                             recipientId: adminId,
                             type: NotificationType.EXPECTED_START_DATE_SUBMITTED,
@@ -136,6 +139,7 @@ export class SubmitExpectedStartDateUseCase {
                             isRead: false,
                         }))
                     );
+                    this._realtimePublisher.publishMany(created);
                 }
             } catch (err) {
                 logger.warn(

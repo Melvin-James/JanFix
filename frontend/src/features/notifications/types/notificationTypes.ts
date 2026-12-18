@@ -67,3 +67,18 @@ export interface MarkAllAsReadResponse {
   };
 }
 
+export type NotificationSocketStatus =
+  | "disconnected"
+  | "connecting"
+  | "connected"
+  | "reconnecting"
+  | "error";
+
+export type NotificationSyncPayload =
+  | { type: "MARK_READ"; userId: string; id: string }
+  | { type: "MARK_ALL_READ"; userId: string };
+
+export type NotificationSyncMessage = NotificationSyncPayload & {
+  sourceId: string;
+};
+

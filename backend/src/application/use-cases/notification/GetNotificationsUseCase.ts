@@ -1,5 +1,6 @@
 import type { INotificationRepository } from "../../../domain/interface/INotificationRepository.ts";
 import type { GetNotificationsResultDTO } from "../../dto/notification/NotificationResponseDTO.ts";
+import { NotificationAppMapper } from "../../mappers/NotificationAppMapper.ts";
 
 export class GetNotificationsUseCase {
     constructor(private readonly _notificationRepository: INotificationRepository) {}
@@ -15,19 +16,7 @@ export class GetNotificationsUseCase {
         ]);
 
         return {
-            notifications: paginated.items.map((n) => ({
-                id: n.id || "",
-                recipientId: n.recipientId,
-                type: n.type,
-                title: n.title,
-                message: n.message,
-                issueId: n.issueId,
-                proposalId: n.proposalId,
-                metadata: n.metadata,
-                isRead: n.isRead,
-                readAt: n.readAt instanceof Date ? n.readAt.toISOString() : undefined,
-                createdAt: n.createdAt instanceof Date ? n.createdAt.toISOString() : new Date().toISOString(),
-            })),
+            notifications: paginated.items.map((n) => NotificationAppMapper.toResponseDTO(n)),
             unreadCount,
             pagination: paginated.pagination,
         };

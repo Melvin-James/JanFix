@@ -7,8 +7,10 @@ import type { UploadedFile } from "../../../domain/entities/UploadedFile.ts";
 import type { IIssueRepository } from "../../../domain/interface/IIssueRepository.ts";
 import type { IProposalRepository } from "../../../domain/interface/IProposalRepository.ts";
 import type { INotificationRepository } from "../../../domain/interface/INotificationRepository.ts";
+import type { INotificationRealtimePublisher } from "../../../domain/interface/INotificationRealtimePublisher.ts";
 import type { IUserRepository } from "../../../domain/interface/IUserRepository.ts";
 import { UserRepository } from "../../../infrastructure/repositories/UserRepository.ts";
+import { SocketNotificationPublisher } from "../../../infrastructure/socket/SocketNotificationPublisher.ts";
 
 export interface SubmitIssuePermissionInput {
     issueId: string;
@@ -24,7 +26,8 @@ export class SubmitIssuePermissionUseCase {
         private readonly _issueRepository: IIssueRepository,
         private readonly _proposalRepository: IProposalRepository,
         private readonly _notificationRepository?: INotificationRepository,
-        private readonly _userRepository: IUserRepository = new UserRepository()
+        private readonly _userRepository: IUserRepository = new UserRepository(),
+        private readonly _realtimePublisher: INotificationRealtimePublisher = new SocketNotificationPublisher()
     ) {}
 
     async execute(input: SubmitIssuePermissionInput) {
@@ -77,7 +80,7 @@ export class SubmitIssuePermissionUseCase {
             try {
                 const adminIds = await this._userRepository.findAdminIds();
                 if (adminIds.length > 0) {
-                    await this._notificationRepository.createMany(
+                    const created = await this._notificationRepository.createMany(
                         adminIds.map((adminId) => ({
                             recipientId: adminId,
                             type: NotificationType.PERMISSION_SUBMITTED,
@@ -88,6 +91,7 @@ export class SubmitIssuePermissionUseCase {
                             isRead: false,
                         }))
                     );
+                    this._realtimePublisher.publishMany(created);
                 }
             } catch {
                 // Fail-safe notification
