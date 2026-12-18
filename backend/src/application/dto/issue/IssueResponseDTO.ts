@@ -200,6 +200,8 @@ export interface IssueResponseDTO {
     timelineEvents?: IssueTimelineEventDTO[] | undefined;
     isCommunityIssue?: boolean | undefined;
     communityParticipantCount?: number | undefined;
+    upvoteCount?: number | undefined;
+    hasUpvoted?: boolean | undefined;
     createdAt?: Date | undefined;
     updatedAt?: Date | undefined;
 }

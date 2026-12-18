@@ -11,6 +11,7 @@ import type { ProviderIssue } from "../../provider/types/providerTypes";
 interface BaseIssueCardProps {
   className?: string;
   variant?: "user" | "provider";
+  onVoteChange?: (issueId: string, hasUpvoted: boolean, newCount: number) => void;
 }
 
 interface UserIssueCardProps extends BaseIssueCardProps {
@@ -35,6 +36,7 @@ export const IssueCard: React.FC<IssueCardProps> = ({
   variant,
   onExpressInterest,
   hasExpressedInterest = false,
+  onVoteChange,
 }) => {
   const navigate = useNavigate();
   const [imageError, setImageError] = useState(false);
@@ -187,7 +189,17 @@ export const IssueCard: React.FC<IssueCardProps> = ({
             ) : (
               <div className="flex items-center justify-between gap-2 pt-1">
                 <div className="flex items-center gap-2">
-                  <IssueVoteButton issue={issue as Issue} size="sm" showLabel={false} />
+                  <IssueVoteButton
+                    issue={issue as Issue}
+                    size="sm"
+                    showLabel={false}
+                    onVoteChange={
+                      onVoteChange
+                        ? (hasUpvoted, newCount) =>
+                            onVoteChange(issue.id, hasUpvoted, newCount)
+                        : undefined
+                    }
+                  />
 
                   <button
                     type="button"

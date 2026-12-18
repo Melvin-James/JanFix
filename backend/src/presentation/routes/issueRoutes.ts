@@ -92,11 +92,21 @@ const getIssueByIdUseCase = new GetIssueByIdUseCase(
     privateIssueMemberRepository
 );
 
-const getUserIssuesUseCase = new GetUserIssuesUseCase(issueRepository, storageService);
+const issueVoteRepository = new IssueVoteRepository();
+
+const getUserIssuesUseCase = new GetUserIssuesUseCase(
+    issueRepository,
+    storageService,
+    issueVoteRepository
+);
 
 const getCategoriesUseCase = new GetCategoriesUseCase(categoryRepository);
 
-const getFeedIssuesUseCase = new GetFeedIssuesUseCase(issueRepository, storageService);
+const getFeedIssuesUseCase = new GetFeedIssuesUseCase(
+    issueRepository,
+    storageService,
+    issueVoteRepository
+);
 
 const publicIssueRepository = new PublicIssueRepository();
 const getPublicMapIssuesUseCase = new GetPublicMapIssuesUseCase(publicIssueRepository);
@@ -105,8 +115,6 @@ const publicIssueController = new PublicIssueController(
     getPublicMapIssuesUseCase,
     getPublicStatsUseCase
 );
-
-const issueVoteRepository = new IssueVoteRepository();
 
 const addIssueUpvoteUseCase = new AddIssueUpvoteUseCase(
     issueRepository,
