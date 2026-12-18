@@ -1,8 +1,11 @@
 import { Types, type ClientSession } from "mongoose";
+import type { Notification } from "../../domain/entities/Notification.ts";
 import type { INotificationRepository } from "../../domain/interface/INotificationRepository.ts";
+import type { INotificationRealtimePublisher } from "../../domain/interface/INotificationRealtimePublisher.ts";
 import { NotificationType } from "../../domain/enums/NotificationType.ts";
 import { NotificationOutboxModel, type NotificationOutboxDocument } from "../../infrastructure/models/NotificationOutboxModel.ts";
 import { NotificationRepository } from "../../infrastructure/repositories/NotificationRepository.ts";
+import { SocketNotificationPublisher } from "../../infrastructure/socket/SocketNotificationPublisher.ts";
 import logger from "../../shared/utils/logger.ts";
 
 export interface OutboxNotificationPayload {
@@ -33,7 +36,8 @@ const REPEATABLE_NOTIFICATION_TYPES = new Set<NotificationType>([
  */
 export class NotificationOutboxService {
     constructor(
-        private readonly _notificationRepository: INotificationRepository = new NotificationRepository()
+        private readonly _notificationRepository: INotificationRepository = new NotificationRepository(),
+        private readonly _realtimePublisher: INotificationRealtimePublisher = new SocketNotificationPublisher()
     ) {}
 
     private async _alreadyDelivered(
@@ -113,9 +117,10 @@ export class NotificationOutboxService {
             item.type
         );
 
+        let createdNotification: Notification | null = null;
         if (!alreadyExists) {
             try {
-                await this._notificationRepository.create({
+                createdNotification = await this._notificationRepository.create({
                     recipientId,
                     type: item.type,
                     title: item.title,
@@ -132,6 +137,10 @@ export class NotificationOutboxService {
                     throw err;
                 }
             }
+        }
+
+        if (createdNotification) {
+            this._realtimePublisher.publish(createdNotification);
         }
 
         await NotificationOutboxModel.updateOne(
@@ -213,8 +222,9 @@ export class NotificationOutboxService {
                 return { delivered: true, queued: false };
             }
 
+            let createdNotification: Notification | null = null;
             try {
-                await this._notificationRepository.create({
+                createdNotification = await this._notificationRepository.create({
                     recipientId: payload.recipientId,
                     type: payload.type,
                     title: payload.title,
@@ -230,6 +240,10 @@ export class NotificationOutboxService {
                 if (mongoErr?.code !== 11000) {
                     throw err;
                 }
+            }
+
+            if (createdNotification) {
+                this._realtimePublisher.publish(createdNotification);
             }
 
             await NotificationOutboxModel.updateOne(

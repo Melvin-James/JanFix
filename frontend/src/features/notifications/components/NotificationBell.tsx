@@ -11,12 +11,9 @@ import {
   Target,
   CalendarCheck,
 } from "lucide-react";
-import {
-  getNotifications,
-  markNotificationAsRead,
-  markAllNotificationsAsRead,
-} from "../services/notificationService";
 import { useAuthStore } from "../../../store/authStore";
+import { useNotificationStore } from "../store/notificationStore";
+import { useNotificationSocket } from "../hooks/useNotificationSocket";
 import type { NotificationItem } from "../types/notificationTypes";
 import { getNotificationDestination as resolveNotificationDestination } from "../utils/notificationRouting";
 
@@ -29,28 +26,18 @@ export const NotificationBell: React.FC = () => {
   const isAdminContext = isAdmin && pathname.startsWith("/admin");
   const isProviderContext = activeMode === "SERVICE_PROVIDER";
   const [isOpen, setIsOpen] = useState(false);
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [unreadCount, setUnreadCount] = useState<number>(0);
-  const [loading, setLoading] = useState<boolean>(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const fetchLatestNotifications = async () => {
-    try {
-      const data = await getNotifications(1, 10);
-      setNotifications(data.notifications || []);
-      setUnreadCount(data.unreadCount || 0);
-    } catch {
-      // Ignore background fetch error if unauthenticated
-    }
-  };
+  useNotificationSocket();
 
-  useEffect(() => {
-    void fetchLatestNotifications();
-    const interval = setInterval(() => {
-      void fetchLatestNotifications();
-    }, 30000);
-    return () => clearInterval(interval);
-  }, []);
+  const notifications = useNotificationStore((state) => state.notifications);
+  const unreadCount = useNotificationStore((state) => state.unreadCount);
+  const loading = useNotificationStore((state) => state.loading);
+  const hasLoadedInitial = useNotificationStore((state) => state.hasLoadedInitial);
+  const connectionStatus = useNotificationStore((state) => state.connectionStatus);
+  const fetchNotifications = useNotificationStore((state) => state.fetchNotifications);
+  const markAsRead = useNotificationStore((state) => state.markAsRead);
+  const markAllAsRead = useNotificationStore((state) => state.markAllAsRead);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -70,34 +57,26 @@ export const NotificationBell: React.FC = () => {
   }, [isOpen]);
 
   const handleToggle = () => {
-    if (!isOpen) {
-      setLoading(true);
-      fetchLatestNotifications().finally(() => setLoading(false));
+    const nextOpen = !isOpen;
+    if (
+      nextOpen &&
+      !loading &&
+      (!hasLoadedInitial ||
+        connectionStatus === "disconnected" ||
+        connectionStatus === "error")
+    ) {
+      void fetchNotifications({ showLoading: !hasLoadedInitial });
     }
-    setIsOpen((prev) => !prev);
+    setIsOpen(nextOpen);
   };
 
   const handleMarkAsRead = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    try {
-      await markNotificationAsRead(id);
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
-      );
-      setUnreadCount((prev) => Math.max(0, prev - 1));
-    } catch (err) {
-      console.error("Failed to mark notification as read", err);
-    }
+    await markAsRead(id);
   };
 
   const handleMarkAllAsRead = async () => {
-    try {
-      await markAllNotificationsAsRead();
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-      setUnreadCount(0);
-    } catch (err) {
-      console.error("Failed to mark all as read", err);
-    }
+    await markAllAsRead();
   };
 
   const getNotificationIcon = (type: string) => {
@@ -138,14 +117,7 @@ export const NotificationBell: React.FC = () => {
     destination: { to: string; label: string } | null
   ) => {
     if (!item.isRead) {
-      void markNotificationAsRead(item.id)
-        .then(() => {
-          setNotifications((prev) =>
-            prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n))
-          );
-          setUnreadCount((prev) => Math.max(0, prev - 1));
-        })
-        .catch(() => {});
+      void markAsRead(item.id);
     }
     if (destination) {
       setIsOpen(false);

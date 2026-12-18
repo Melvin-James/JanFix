@@ -4,6 +4,8 @@ import type { IProposalSelectionRepository } from "../../../domain/interface/IPr
 import type { IProposalRepository } from "../../../domain/interface/IProposalRepository.ts";
 import type { IIssueRepository } from "../../../domain/interface/IIssueRepository.ts";
 import type { INotificationRepository } from "../../../domain/interface/INotificationRepository.ts";
+import type { INotificationRealtimePublisher } from "../../../domain/interface/INotificationRealtimePublisher.ts";
+import { SocketNotificationPublisher } from "../../../infrastructure/socket/SocketNotificationPublisher.ts";
 import { ProposalSelectionError } from "../../../domain/interface/IProposalSelectionRepository.ts";
 import { ProposalStatus } from "../../../domain/enums/ProposalStatus.ts";
 import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
@@ -17,7 +19,8 @@ export class SelectProposalUseCase implements ISelectProposalUseCase {
         private readonly _proposalSelectionRepository: IProposalSelectionRepository,
         private readonly _proposalRepository?: IProposalRepository,
         private readonly _issueRepository?: IIssueRepository,
-        private readonly _notificationRepository?: INotificationRepository
+        private readonly _notificationRepository?: INotificationRepository,
+        private readonly _realtimePublisher: INotificationRealtimePublisher = new SocketNotificationPublisher()
     ) {}
 
     async execute(
@@ -96,7 +99,8 @@ export class SelectProposalUseCase implements ISelectProposalUseCase {
                         }
 
                         if (notifications.length > 0) {
-                            await this._notificationRepository.createMany(notifications);
+                            const created = await this._notificationRepository.createMany(notifications);
+                            this._realtimePublisher.publishMany(created);
                         }
                     }
                 } catch (notifError) {
