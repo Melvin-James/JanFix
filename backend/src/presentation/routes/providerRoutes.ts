@@ -26,6 +26,8 @@ import { UpdateProposalUseCase } from "../../application/use-cases/provider/Upda
 import { WithdrawProposalUseCase } from "../../application/use-cases/provider/WithdrawProposalUseCase.ts";
 import { GetProviderDashboardUseCase } from "../../application/use-cases/provider/GetProviderDashboardUseCase.ts";
 import { authenticate, requireActiveProvider } from "../middlewares/authMiddleware.ts";
+import { forbidRoles, requireCitizenRole } from "../middlewares/roleMiddleware.ts";
+import { Role } from "../../domain/enums/Role.ts";
 import validate from "../middlewares/validate.ts";
 import { providerApplicationSchema } from "../validators/provider/providerApplicationSchema.ts";
 import { activateProviderSchema } from "../validators/provider/activateProviderValidator.ts";
@@ -105,6 +107,7 @@ router.get(
 router.post(
   ApiEndpoints.PROVIDER.ONBOARDING_SUBMIT,
   authenticate,
+  requireCitizenRole,
   requireActiveMode("USER"),
   validate(providerApplicationSchema),
   providerController.submit,
@@ -114,6 +117,7 @@ router.post(
 router.post(
   ApiEndpoints.PROVIDER.ONBOARDING_RESUBMIT,
   authenticate,
+  requireCitizenRole,
   requireActiveMode("USER"),
   validate(providerApplicationSchema),
   providerController.resubmit,
@@ -123,6 +127,7 @@ router.post(
 router.get(
   ApiEndpoints.PROVIDER.PROFILE,
   authenticate,
+  forbidRoles(Role.ADMIN),
   providerController.getProfile,
 );
 

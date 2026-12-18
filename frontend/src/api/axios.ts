@@ -1,6 +1,7 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
 
 import { useAuthStore } from "../store/authStore";
+import { useProviderOnboardingStore } from "../features/provider/store/providerOnboardingStore";
 
 const axiosInstance = axios.create({
 
@@ -52,7 +53,8 @@ axiosInstance.interceptors.response.use(
       error.response?.status === 403 &&
       errorMessage === "Your account has been blocked. Please contact support."
     ) {
-      useAuthStore.getState().clearAuth();
+      useProviderOnboardingStore.getState().clearDraft();
+      useAuthStore.getState().clearAuth({ fromLogout: true });
 
       window.location.replace("/login");
 

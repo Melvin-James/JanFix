@@ -8,7 +8,7 @@ import ProviderRedirect from "../features/provider/components/ProviderRedirect";
 
 import type { ReactNode } from "react";
 
-import { hasRole } from "../utils/auth";
+import { hasRole, resolvePostLoginTarget } from "../utils/auth";
 
 interface PublicRouteProps {
   
@@ -26,6 +26,12 @@ function PublicRoute({ children }: PublicRouteProps) {
 
     const activeMode =
         useAuthStore((state) => state.activeMode);
+
+    const suppressPostLoginRedirect =
+        useAuthStore((state) => state.suppressPostLoginRedirect);
+
+    const previousUserId =
+        useAuthStore((state) => state.previousUserId);
 
     const location = useLocation();
 
@@ -49,15 +55,12 @@ function PublicRoute({ children }: PublicRouteProps) {
         return <ProviderRedirect />;
     }
 
-    const state = location.state as { from?: { pathname?: string; search?: string } | string } | undefined;
-    let target = "/home";
-    if (state?.from) {
-      if (typeof state.from === "string") {
-        target = state.from;
-      } else if (state.from.pathname) {
-        target = `${state.from.pathname}${state.from.search || ""}`;
-      }
-    }
+    const target = resolvePostLoginTarget({
+        user,
+        locationState: location.state,
+        suppressRedirect: suppressPostLoginRedirect,
+        previousUserId,
+    });
 
     return <Navigate to={target} replace />;
 }

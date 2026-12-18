@@ -15,7 +15,7 @@ import { verifyResetOtpSchema } from "../validators/auth/verifyResetOtpValidator
 import { updateProfileSchema } from "../validators/auth/updateProfileValidator.ts";
 
 import { authenticate } from "../middlewares/authMiddleware.ts";
-import { authorizeRoles } from "../middlewares/roleMiddleware.ts";
+import { authorizeRoles, forbidRoles } from "../middlewares/roleMiddleware.ts";
 import { Role } from "../../domain/enums/Role.ts";
 
 // Controller, Repositories, Services, UseCases
@@ -102,8 +102,8 @@ router.get(ApiEndpoints.AUTH.ME, authController.getCurrentUser);
 // Self-service profile update (authenticated user only)
 router.patch(ApiEndpoints.AUTH.PROFILE, authenticate, validate(updateProfileSchema), authController.updateProfile);
 
-// Mode switching between USER and SERVICE_PROVIDER (authenticated user only)
-router.post(ApiEndpoints.AUTH.SWITCH_MODE, authenticate, validate(switchModeSchema), authController.switchMode);
+// Mode switching between USER and SERVICE_PROVIDER (non-admin authenticated user only)
+router.post(ApiEndpoints.AUTH.SWITCH_MODE, authenticate, forbidRoles(Role.ADMIN), validate(switchModeSchema), authController.switchMode);
 
 router.get(ApiEndpoints.AUTH.ADMIN_TEST, authenticate, authorizeRoles(Role.ADMIN), (req, res) => {
     res.status(HttpStatusCode.OK).json({

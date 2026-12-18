@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Navigate } from "react-router-dom";
-import { useAuthStore } from "../store/authStore";
+import { useAcknowledgeAuthenticatedSession, useAuthStore } from "../store/authStore";
+import { hasRole } from "../utils/auth";
 import LoadingSpinner from "../components/LoadingSpinner";
 
 interface ProviderModeRouteProps {
@@ -16,6 +17,30 @@ export default function ProviderModeRoute({
   const isAuthLoading = useAuthStore((state) => state.isAuthLoading);
   const activeMode = useAuthStore((state) => state.activeMode);
 
+  const isApproved = Boolean(
+    user &&
+      (Boolean(user.providerAccess?.isApproved) ||
+        user.providerProfile?.status?.applicationStatus === "APPROVED")
+  );
+  const hasPayoutDetails = Boolean(
+    user?.providerAccess?.hasPayoutDetails ||
+      (user?.providerProfile?.payoutDetails?.accountHolderName &&
+        user?.providerProfile?.payoutDetails?.upiId)
+  );
+  const isActivated = Boolean(
+    user?.providerAccess?.isActivated ||
+      (user?.providerProfile?.status?.providerStatus === "ACTIVE" && hasPayoutDetails)
+  );
+  const isAuthorized = Boolean(
+    !isAuthLoading &&
+      user &&
+      !hasRole(user, "ADMIN") &&
+      isApproved &&
+      activeMode === "SERVICE_PROVIDER" &&
+      (allowInactive ? !isActivated : isActivated)
+  );
+  useAcknowledgeAuthenticatedSession(isAuthorized, user?.id);
+
   if (isAuthLoading) {
     return <LoadingSpinner />;
   }
@@ -25,11 +50,12 @@ export default function ProviderModeRoute({
     return <Navigate to="/login" replace />;
   }
 
-  // Must be an approved provider
-  const isApproved =
-    Boolean(user.providerAccess?.isApproved) ||
-    user.providerProfile?.status?.applicationStatus === "APPROVED";
+  // Admin accounts must stay in /admin rather than entering provider routes or bouncing to /home
+  if (hasRole(user, "ADMIN")) {
+    return <Navigate to="/admin" replace />;
+  }
 
+  // Must be an approved provider
   if (!isApproved) {
     return <Navigate to="/home" replace />;
   }
@@ -38,17 +64,6 @@ export default function ProviderModeRoute({
   if (activeMode !== "SERVICE_PROVIDER") {
     return <Navigate to="/home" replace />;
   }
-
-  // Check if payout details have been submitted and provider is activated
-  const hasPayoutDetails = Boolean(
-    user.providerAccess?.hasPayoutDetails ||
-    (user.providerProfile?.payoutDetails?.accountHolderName &&
-     user.providerProfile?.payoutDetails?.upiId)
-  );
-
-  const isActivated =
-    Boolean(user.providerAccess?.isActivated) ||
-    (user.providerProfile?.status?.providerStatus === "ACTIVE" && hasPayoutDetails);
 
   // If this is the activation gate page (/provider/activation):
   if (allowInactive) {

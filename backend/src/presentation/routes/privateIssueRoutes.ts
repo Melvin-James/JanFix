@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { authenticate } from "../middlewares/authMiddleware.ts";
+import { requireCitizenRole } from "../middlewares/roleMiddleware.ts";
 import { requireActiveMode } from "../middlewares/activeModeMiddleware.ts";
 import { privateIssueSearchRateLimit } from "../middlewares/privateIssueSearchRateLimit.ts";
 import validate from "../middlewares/validate.ts";
@@ -39,6 +40,7 @@ const privateIssueController = new PrivateIssueController(
 router.get(
     ApiEndpoints.PRIVATE_ISSUES.SEARCH_USERS,
     authenticate,
+    requireCitizenRole,
     requireActiveMode("USER"),
     privateIssueSearchRateLimit,
     privateIssueController.searchUsers
@@ -47,6 +49,7 @@ router.get(
 router.get(
     ApiEndpoints.PRIVATE_ISSUES.MEMBERS,
     authenticate,
+    requireCitizenRole,
     requireActiveMode("USER"),
     privateIssueController.getMembers
 );
@@ -54,6 +57,7 @@ router.get(
 router.post(
     ApiEndpoints.PRIVATE_ISSUES.MEMBERS,
     authenticate,
+    requireCitizenRole,
     requireActiveMode("USER"),
     validate(addPrivateIssueMembersValidator),
     privateIssueController.addMembers

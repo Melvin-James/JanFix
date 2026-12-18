@@ -25,7 +25,7 @@ import GoogleAuthButton from "../components/GoogleAuthButton";
 
 import toast from "react-hot-toast";
 
-import { hasRole } from "../../../utils/auth";
+import { resolvePostLoginTarget } from "../../../utils/auth";
 
 function LoginPage() {
 
@@ -44,6 +44,8 @@ function LoginPage() {
   const [serverError, setServerError] = useState<string>("");
 
   const setUser = useAuthStore((state) => state.setUser);
+  const suppressPostLoginRedirect = useAuthStore((state) => state.suppressPostLoginRedirect);
+  const previousUserId = useAuthStore((state) => state.previousUserId);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -59,40 +61,18 @@ function LoginPage() {
 
       const { user } = response.data;
 
+      const target = resolvePostLoginTarget({
+        user,
+        locationState: location.state,
+        suppressRedirect: suppressPostLoginRedirect,
+        previousUserId,
+      });
+
       setUser(user);
 
       toast.success("Authenticated");
 
-      const state = location.state as { from?: { pathname?: string; search?: string } | string } | undefined;
-      let returnPath: string | null = null;
-      if (state?.from) {
-        if (typeof state.from === "string") {
-          returnPath = state.from;
-        } else if (state.from.pathname) {
-          returnPath = `${state.from.pathname}${state.from.search || ""}`;
-        }
-      }
-
-      if (hasRole(user, "ADMIN")) {
-        navigate("/admin", { replace: true });
-      } else if (user.activeMode === "SERVICE_PROVIDER") {
-        const isApproved =
-          Boolean(user.providerAccess?.isApproved) ||
-          user.providerProfile?.status?.applicationStatus === "APPROVED";
-        if (isApproved) {
-          const hasPayoutDetails = Boolean(
-            user.providerAccess?.hasPayoutDetails ||
-            (user.providerProfile?.payoutDetails?.accountHolderName &&
-             user.providerProfile?.payoutDetails?.upiId)
-          );
-          const isActivated =
-            Boolean(user.providerAccess?.isActivated) ||
-            (user.providerProfile?.status?.providerStatus === "ACTIVE" && hasPayoutDetails);
-          navigate(isActivated ? "/provider/dashboard" : "/provider/activation", { replace: true });
-        }
-      } else {
-        navigate(returnPath || "/home", { replace: true });
-      }
+      navigate(target, { replace: true, state: null });
 
     } catch (error: unknown) {
 

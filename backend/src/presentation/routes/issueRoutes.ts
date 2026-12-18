@@ -48,7 +48,7 @@ import { PrivateIssueMemberRepository } from "../../infrastructure/repositories/
 import { PrivateIssueAccessPolicy } from "../../application/services/PrivateIssueAccessPolicy.ts";
 
 import { authenticate } from "../middlewares/authMiddleware.ts";
-
+import { requireCitizenRole } from "../middlewares/roleMiddleware.ts";
 import { requireActiveMode } from "../middlewares/activeModeMiddleware.ts";
 
 import { searchRateLimit } from "../middlewares/searchRateLimit.ts";
@@ -175,32 +175,32 @@ const issueController = new IssueController(
 router.get(ApiEndpoints.ISSUES.CATEGORIES, authenticate, issueController.getActiveCategories);
 
 // Public citizen map & aggregate statistics (strictly PUBLIC, non-rejected issues, USER mode only)
-router.get(ApiEndpoints.ISSUES.PUBLIC_MAP, authenticate, requireActiveMode("USER"), searchRateLimit, publicIssueController.getPublicMapIssues);
-router.get(ApiEndpoints.ISSUES.PUBLIC_STATS, authenticate, requireActiveMode("USER"), searchRateLimit, publicIssueController.getPublicStats);
+router.get(ApiEndpoints.ISSUES.PUBLIC_MAP, authenticate, requireCitizenRole, requireActiveMode("USER"), searchRateLimit, publicIssueController.getPublicMapIssues);
+router.get(ApiEndpoints.ISSUES.PUBLIC_STATS, authenticate, requireCitizenRole, requireActiveMode("USER"), searchRateLimit, publicIssueController.getPublicStats);
 
 // Get community issues feed / recent issues (rate-limited search & filter)
-router.get(ApiEndpoints.ISSUES.ROOT, authenticate, requireActiveMode("USER"), searchRateLimit, issueController.getFeedIssues);
+router.get(ApiEndpoints.ISSUES.ROOT, authenticate, requireCitizenRole, requireActiveMode("USER"), searchRateLimit, issueController.getFeedIssues);
 
 // Get community activities feed (rate-limited search & filter, isCommunityIssue: true)
-router.get(ApiEndpoints.ISSUES.COMMUNITY_ACTIVITIES, authenticate, requireActiveMode("USER"), searchRateLimit, issueController.getCommunityActivities);
+router.get(ApiEndpoints.ISSUES.COMMUNITY_ACTIVITIES, authenticate, requireCitizenRole, requireActiveMode("USER"), searchRateLimit, issueController.getCommunityActivities);
 
 // Authenticated user endpoints
 // Get authenticated user's reported issues
-router.get(ApiEndpoints.ISSUES.MY_ISSUES, authenticate, requireActiveMode("USER"), issueController.getUserIssues);
+router.get(ApiEndpoints.ISSUES.MY_ISSUES, authenticate, requireCitizenRole, requireActiveMode("USER"), issueController.getUserIssues);
 
 // Create a new issue
-router.post(ApiEndpoints.ISSUES.ROOT, authenticate, requireActiveMode("USER"), validate(createIssueValidator), issueController.createIssue);
+router.post(ApiEndpoints.ISSUES.ROOT, authenticate, requireCitizenRole, requireActiveMode("USER"), validate(createIssueValidator), issueController.createIssue);
 
 // Issue upvote endpoints (authenticated, user mode)
-router.post(ApiEndpoints.ISSUES.UPVOTE, authenticate, requireActiveMode("USER"), issueController.addUpvote);
-router.delete(ApiEndpoints.ISSUES.UPVOTE, authenticate, requireActiveMode("USER"), issueController.removeUpvote);
-router.get(ApiEndpoints.ISSUES.UPVOTE, authenticate, issueController.getUpvoteStatus);
+router.post(ApiEndpoints.ISSUES.UPVOTE, authenticate, requireCitizenRole, requireActiveMode("USER"), issueController.addUpvote);
+router.delete(ApiEndpoints.ISSUES.UPVOTE, authenticate, requireCitizenRole, requireActiveMode("USER"), issueController.removeUpvote);
+router.get(ApiEndpoints.ISSUES.UPVOTE, authenticate, requireCitizenRole, requireActiveMode("USER"), issueController.getUpvoteStatus);
 
-// Issue comment endpoints (authenticated, user mode)
-router.post(ApiEndpoints.ISSUES.COMMENTS, authenticate, requireActiveMode("USER"), validate(createCommentValidator), issueController.createComment);
+// Issue comment endpoints (authenticated, user mode; GET comments remains accessible for Admin review)
+router.post(ApiEndpoints.ISSUES.COMMENTS, authenticate, requireCitizenRole, requireActiveMode("USER"), validate(createCommentValidator), issueController.createComment);
 router.get(ApiEndpoints.ISSUES.COMMENTS, authenticate, issueController.getComments);
 
-// Get issue details by id (enforces visibility & authorization; guests can view public verified)
+// Get issue details by id (enforces visibility & authorization; accessible to Admin moderation)
 router.get(ApiEndpoints.ISSUES.BY_ID, authenticate, issueController.getIssueById);
 
 // Public route: Get donations for an issue
@@ -210,6 +210,7 @@ router.get(ApiEndpoints.ISSUES.DONATIONS, donationController.getIssueDonations);
 router.post(
     ApiEndpoints.ISSUES.COMMUNITY_ACTIVITY_REGISTER,
     authenticate,
+    requireCitizenRole,
     requireActiveMode("USER"),
     validate(registerCommunityActivityValidator),
     issueController.registerCommunityActivity
@@ -218,6 +219,8 @@ router.post(
 router.get(
     ApiEndpoints.ISSUES.COMMUNITY_ACTIVITY_STATUS,
     authenticate,
+    requireCitizenRole,
+    requireActiveMode("USER"),
     issueController.getCommunityActivityStatus
 );
 
