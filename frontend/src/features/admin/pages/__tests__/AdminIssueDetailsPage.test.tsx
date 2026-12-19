@@ -70,6 +70,7 @@ vi.mock("../../services/adminExecutionService", async (importOriginal) => {
     adminExecutionService: {
       ...actual.adminExecutionService,
       reviewCompletion: vi.fn(),
+      reviewPostponement: vi.fn(),
     },
   };
 });
@@ -235,6 +236,100 @@ describe("AdminIssueDetailsPage completion proof review", () => {
     await user.click(within(dialog).getByRole("button", { name: /Confirm Approval/i }));
     await waitFor(() => {
       expect(mockedExecService.reviewCompletion).toHaveBeenCalledWith("issue-300", "APPROVE");
+    });
+  });
+
+  it("renders NGO_OWN_FUNDING postponement review controls and displays NGO Self-Funded instead of wallet release amount", async () => {
+    const user = userEvent.setup();
+
+    const ngoPostponementIssue: Issue = {
+      ...sampleAdminIssue,
+      id: "issue-ngo-301",
+      title: "NGO Community Lake Restoration",
+      fundingSnapshot: {
+        fundingType: "NGO_OWN_FUNDING",
+        providerBudgetPaise: 0,
+        providerBudgetRupees: 0,
+        platformFeeRatePercent: 5,
+        platformFeePaise: 0,
+        platformFeeRupees: 0,
+        fundingTargetPaise: 0,
+        fundingTargetRupees: 0,
+        amountRaisedPaise: 0,
+        amountRaisedRupees: 0,
+        selectedProposalId: "prop-ngo-301",
+        selectedAt: "2026-12-01T10:00:00.000Z",
+      },
+      executionDetails: {
+        ...sampleAdminIssue.executionDetails,
+        executionStatus: "POSTPONEMENT_REQUESTED",
+        completionStatus: "PENDING",
+        activePostponementRequest: {
+          requestId: "req-ngo-1",
+          requestedBy: "provider-1",
+          requestedAt: "2026-12-11T10:00:00.000Z",
+          referencedScheduleStartAt: "2026-12-12T04:30:00.000Z",
+          reason: "Heavy monsoon alert across ward.",
+          proofDocument: {
+            key: "issues/postponement-evidence/weather.pdf",
+            url: "https://cdn.example.com/weather.pdf",
+            mimeType: "application/pdf",
+            size: 1024,
+            originalName: "weather.pdf",
+          },
+          previousExecutionStatus: "UPCOMING",
+          status: "PENDING",
+        },
+      },
+    };
+
+    const approvedIssue: Issue = {
+      ...ngoPostponementIssue,
+      executionDetails: {
+        ...ngoPostponementIssue.executionDetails,
+        executionStatus: "POSTPONED",
+        activePostponementRequest: {
+          ...ngoPostponementIssue.executionDetails!.activePostponementRequest!,
+          status: "APPROVED",
+          adminDecisionMessage: "Approved due to monsoon warning.",
+        },
+      },
+    };
+
+    mockedGetIssueById
+      .mockResolvedValueOnce({ success: true, issue: ngoPostponementIssue })
+      .mockResolvedValueOnce({ success: true, issue: approvedIssue });
+    mockedExecService.reviewPostponement.mockResolvedValueOnce(approvedIssue);
+
+    render(
+      <MemoryRouter initialEntries={["/admin/issues/issue-ngo-301"]}>
+        <Routes>
+          <Route path="/admin/issues/:issueId" element={<AdminIssueDetailsPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Execution Schedule & Postponement Oversight/i)).toBeInTheDocument();
+    });
+
+    expect(screen.getByText(/Heavy monsoon alert across ward/i)).toBeInTheDocument();
+    expect(screen.getByText(/NGO Self-Funded/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Approve Postponement/i }));
+    const modal = screen.getByRole("dialog");
+    await user.type(
+      within(modal).getByRole("textbox"),
+      "Approved due to monsoon warning."
+    );
+    await user.click(within(modal).getByRole("button", { name: /Confirm Approval/i }));
+
+    await waitFor(() => {
+      expect(mockedExecService.reviewPostponement).toHaveBeenCalledWith(
+        "issue-ngo-301",
+        "APPROVE",
+        "Approved due to monsoon warning."
+      );
     });
   });
 });

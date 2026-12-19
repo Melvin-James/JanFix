@@ -21,12 +21,15 @@ import { IssueModel } from "../infrastructure/models/IssueModel.ts";
 import { CategoryModel } from "../infrastructure/models/CategoryModel.ts";
 import { ProposalModel } from "../infrastructure/models/ProposalModel.ts";
 import { UserModel } from "../infrastructure/models/UserModel.ts";
+import { NotificationModel } from "../infrastructure/models/NotificationModel.ts";
 import { ProposalRepository } from "../infrastructure/repositories/ProposalRepository.ts";
 import { IssueRepository } from "../infrastructure/repositories/IssueRepository.ts";
 import { UserRepository } from "../infrastructure/repositories/UserRepository.ts";
 import { NotificationRepository } from "../infrastructure/repositories/NotificationRepository.ts";
 import { ProposalSelectionRepository } from "../infrastructure/repositories/ProposalSelectionRepository.ts";
 import { SelectProposalUseCase } from "../application/use-cases/admin/SelectProposalUseCase.ts";
+import { SubmitIssuePermissionUseCase } from "../application/use-cases/issue/SubmitIssuePermissionUseCase.ts";
+import { ReviewIssuePermissionUseCase } from "../application/use-cases/issue/ReviewIssuePermissionUseCase.ts";
 import { GetIssueByIdUseCase } from "../application/use-cases/issue/GetIssueByIdUseCase.ts";
 import type { IStorageService } from "../application/services/IStorageService.ts";
 
@@ -68,6 +71,19 @@ async function runTests() {
         notifRepo
     );
 
+    const submitPermissionUseCase = new SubmitIssuePermissionUseCase(
+        issueRepo,
+        proposalRepo,
+        notifRepo,
+        userRepo
+    );
+
+    const reviewPermissionUseCase = new ReviewIssuePermissionUseCase(
+        issueRepo,
+        proposalRepo,
+        notifRepo
+    );
+
     const getIssueByIdUseCase = new GetIssueByIdUseCase(
         issueRepo,
         mockStorage,
@@ -92,6 +108,7 @@ async function runTests() {
         const reporterId = new Types.ObjectId();
         const ngoUserId = new Types.ObjectId();
         const contractorId = new Types.ObjectId();
+        const adminId = new Types.ObjectId();
 
         // Setup Reporter User
         await UserModel.create({
@@ -106,6 +123,20 @@ async function runTests() {
             roles: [Role.USER],
         });
         createdUserIds.push(reporterId);
+
+        // Setup Admin User
+        await UserModel.create({
+            _id: adminId,
+            fullName: "Moderation Admin",
+            email: `admin_${Date.now()}@janfix.org`,
+            password: "hashedpassword123",
+            authProvider: AuthProvider.LOCAL,
+            accountStatus: AccountStatus.ACTIVE,
+            activeMode: "USER",
+            isVerified: true,
+            roles: [Role.ADMIN],
+        });
+        createdUserIds.push(adminId);
 
         // Setup NGO Provider 1
         await UserModel.create({
@@ -260,15 +291,38 @@ async function runTests() {
         );
 
         assert.equal(selectResultOpen.isCommunityIssue, true, "OPEN_COMMUNITY proposal must result in isCommunityIssue: true");
-        assert.equal(selectResultOpen.issueStatus, IssueStatus.FUNDRAISING, "Community funding proposal transitions to FUNDRAISING");
+        assert.equal(selectResultOpen.issueStatus, IssueStatus.PERMISSION_PENDING, "Selected proposal must enter PERMISSION_PENDING before fundraising");
+
+        await submitPermissionUseCase.execute({
+            issueId: issueDoc2._id.toString(),
+            providerUserId: ngoUserId.toString(),
+            authorityName: "City Municipal Parks Dept",
+            referenceNumber: "NOC-2026-OPEN-1",
+            document: {
+                key: "noc/open-1.pdf",
+                originalName: "noc-open-1.pdf",
+                mimeType: "application/pdf",
+                size: 2048,
+                url: "https://example.com/noc-open-1.pdf",
+            },
+        });
+
+        const approvedOpenIssue = await reviewPermissionUseCase.execute({
+            issueId: issueDoc2._id.toString(),
+            adminUserId: adminId.toString(),
+            decision: "APPROVE",
+        });
+
+        assert.equal(approvedOpenIssue.status, IssueStatus.FUNDRAISING, "Community funding proposal transitions to FUNDRAISING after permission approval");
         const issueAfterOpen = await IssueModel.findById(issueDoc2._id);
         assert.equal(issueAfterOpen?.isCommunityIssue, true, "Database issue must have isCommunityIssue: true");
-        console.log("  ✓ OPEN_COMMUNITY proposal atomically set isCommunityIssue: true on issue in FUNDRAISING status");
+        assert.equal(issueAfterOpen?.status, IssueStatus.FUNDRAISING, "Database issue must be in FUNDRAISING status");
+        console.log("  ✓ OPEN_COMMUNITY proposal transitioned PERMISSION_PENDING -> FUNDRAISING with isCommunityIssue: true");
 
         // =========================================================================
-        // TEST 4: Separation of Concerns: NGO_OWN_FUNDING with OPEN_COMMUNITY -> isCommunityIssue: true & PLANNED
+        // TEST 4: Separation of Concerns: NGO_OWN_FUNDING with OPEN_COMMUNITY -> PERMISSION_PENDING -> PLANNED
         // =========================================================================
-        console.log("\n[Test 4] NGO_OWN_FUNDING with OPEN_COMMUNITY -> isCommunityIssue: true & PLANNED");
+        console.log("\n[Test 4] NGO_OWN_FUNDING with OPEN_COMMUNITY -> isCommunityIssue: true & PERMISSION_PENDING -> PLANNED");
         const issueDoc3 = await IssueModel.create({
             createdBy: reporterId,
             title: "Beach Cleanup Drive",
@@ -313,7 +367,29 @@ async function runTests() {
         );
 
         assert.equal(selectResultNgoOwn.isCommunityIssue, true, "NGO own-funded with OPEN_COMMUNITY must have isCommunityIssue: true");
-        assert.equal(selectResultNgoOwn.issueStatus, IssueStatus.PLANNED, "NGO own-funded transitions to PLANNED");
+        assert.equal(selectResultNgoOwn.issueStatus, IssueStatus.PERMISSION_PENDING, "NGO own-funded initially enters PERMISSION_PENDING");
+
+        await submitPermissionUseCase.execute({
+            issueId: issueDoc3._id.toString(),
+            providerUserId: ngoUserId.toString(),
+            authorityName: "Coastal Conservation Board",
+            referenceNumber: "NOC-2026-NGO-1",
+            document: {
+                key: "noc/ngo-1.pdf",
+                originalName: "noc-ngo-1.pdf",
+                mimeType: "application/pdf",
+                size: 2048,
+                url: "https://example.com/noc-ngo-1.pdf",
+            },
+        });
+
+        const approvedNgoOwnIssue = await reviewPermissionUseCase.execute({
+            issueId: issueDoc3._id.toString(),
+            adminUserId: adminId.toString(),
+            decision: "APPROVE",
+        });
+
+        assert.equal(approvedNgoOwnIssue.status, IssueStatus.PLANNED, "NGO own-funded transitions to PLANNED after permission approval");
         const issueAfterNgoOwn = await IssueModel.findById(issueDoc3._id);
         assert.equal(issueAfterNgoOwn?.isCommunityIssue, true, "Database issue must have isCommunityIssue: true");
         console.log("  ✓ Separation of Concerns verified: NGO Own-Funded issue is correctly flagged as a Community Activity!");
@@ -357,6 +433,9 @@ async function runTests() {
 
     } finally {
         console.log("Cleaning up test database records...");
+        if (createdIssueIds.length > 0) {
+            await NotificationModel.deleteMany({ issueId: { $in: createdIssueIds } });
+        }
         if (createdProposalIds.length > 0) {
             await ProposalModel.deleteMany({ _id: { $in: createdProposalIds } });
         }

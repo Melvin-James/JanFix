@@ -2,7 +2,10 @@ import React, { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import {
   ArrowLeft,
+  Calendar,
+  CalendarClock,
   CheckCircle2,
+  History,
   XCircle,
   AlertCircle,
   MessageSquare,
@@ -17,6 +20,9 @@ import {
   AdminErrorState,
   JanAICommunityAnalysisCard,
 } from "../components";
+import { PostponementDecisionModal } from "../components/provider-releases/PostponementDecisionModal";
+import { StatusBadge } from "../../../components/UI/StatusBadge";
+import { UploadedFileView } from "../../../components/UI/UploadedFileView";
 import { IssueDetailsContent } from "../../issues/components/IssueDetailsContent";
 import { IssueCommentsModal } from "../../issues/components/IssueCommentsModal";
 import { getIssueById } from "../../issues/services/issueService";
@@ -59,6 +65,13 @@ export const AdminIssueDetailsPage: React.FC = () => {
   const [completionRejectError, setCompletionRejectError] = useState("");
   const [isReviewingCompletion, setIsReviewingCompletion] = useState(false);
   const [completionActionError, setCompletionActionError] = useState("");
+
+  // Postponement request review state
+  const [postponementDecisionTarget, setPostponementDecisionTarget] = useState<
+    "APPROVE" | "REJECT" | null
+  >(null);
+  const [isReviewingPostponement, setIsReviewingPostponement] = useState(false);
+  const [postponementReviewError, setPostponementReviewError] = useState("");
 
   useEffect(() => {
     let isMounted = true;
@@ -179,7 +192,11 @@ export const AdminIssueDetailsPage: React.FC = () => {
       const refreshed = await getIssueById(issue.id);
       setIssue(refreshed.issue);
       setCompletionApproveOpen(false);
-      toast.success("Completion approved and final release credited.");
+      toast.success(
+        refreshed.issue.fundingSnapshot?.fundingType === "COMMUNITY_FUNDING"
+          ? "Completion approved and final release credited."
+          : "Completion proof approved and issue marked RESOLVED."
+      );
       setActionSuccess("Completion approved and issue marked RESOLVED.");
     } catch (err: unknown) {
       const msg =
@@ -222,6 +239,34 @@ export const AdminIssueDetailsPage: React.FC = () => {
     }
   };
 
+  const handleConfirmPostponementDecision = async (decisionMessage: string) => {
+    if (!issue || !postponementDecisionTarget) return;
+    try {
+      setIsReviewingPostponement(true);
+      setPostponementReviewError("");
+      await adminExecutionService.reviewPostponement(
+        issue.id,
+        postponementDecisionTarget,
+        decisionMessage
+      );
+      const refreshed = await getIssueById(issue.id);
+      setIssue(refreshed.issue);
+      const verb =
+        postponementDecisionTarget === "APPROVE" ? "approved" : "rejected";
+      setPostponementDecisionTarget(null);
+      toast.success(`Postponement request ${verb}.`);
+      setActionSuccess(`Work postponement request ${verb}.`);
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data
+          ?.message || "Failed to submit postponement decision.";
+      setPostponementReviewError(msg);
+      toast.error(msg);
+    } finally {
+      setIsReviewingPostponement(false);
+    }
+  };
+
   if (loadingIssue) {
     return <AdminLoadingState message="Loading issue details & AI analysis..." />;
   }
@@ -253,6 +298,15 @@ export const AdminIssueDetailsPage: React.FC = () => {
       ? issue.executionDetails.activeSchedule.executionRoadmap
       : originalRoadmap;
   const completionReviewHistory = issue.executionDetails?.completionReviewHistory ?? [];
+  const activePostponementRequest = issue.executionDetails?.activePostponementRequest;
+  const scheduleHistory = issue.executionDetails?.scheduleHistory ?? [];
+  const showScheduleOversightPanel =
+    (issue.status === "PLANNED" || issue.status === "RESOLVED") &&
+    Boolean(
+      issue.executionDetails?.activeSchedule ||
+        activePostponementRequest ||
+        scheduleHistory.length > 0
+    );
 
   return (
     <div className="p-6 space-y-6">
@@ -363,6 +417,174 @@ export const AdminIssueDetailsPage: React.FC = () => {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Work Schedule & Postponement Review Panel */}
+      {showScheduleOversightPanel && (
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2 text-slate-900 font-semibold">
+              <Calendar className="h-4 w-4 text-indigo-600" />
+              <span>Execution Schedule &amp; Postponement Oversight</span>
+            </div>
+            {issue.status === "RESOLVED" ? (
+              <StatusBadge status="RESOLVED" className="text-[11px] py-0.5" />
+            ) : (
+              issue.executionDetails?.executionStatus && (
+                <StatusBadge
+                  status={issue.executionDetails.executionStatus}
+                  className="text-[11px] py-0.5"
+                />
+              )
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+              <p className="text-slate-500 font-medium">Active Scheduled Start</p>
+              <p className="mt-1 font-semibold text-slate-900">
+                {issue.executionDetails?.activeSchedule?.scheduledStartAt
+                  ? formatScheduledDateTime(
+                      issue.executionDetails.activeSchedule.scheduledStartAt,
+                      issue.executionDetails.activeSchedule.timezone
+                    )
+                  : "—"}
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+              <p className="text-slate-500 font-medium">Active Scheduled Completion</p>
+              <p className="mt-1 font-semibold text-slate-900">
+                {issue.executionDetails?.activeSchedule?.scheduledCompletionAt
+                  ? formatScheduledDateTime(
+                      issue.executionDetails.activeSchedule.scheduledCompletionAt,
+                      issue.executionDetails.activeSchedule.timezone
+                    )
+                  : "—"}
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+              <p className="text-slate-500 font-medium">Funding Model</p>
+              <p className="mt-1 font-semibold text-slate-900">
+                {isCommunityFunded ? "Community Funded" : "NGO Own-Funded"}
+              </p>
+            </div>
+          </div>
+
+          {activePostponementRequest && (
+            <div
+              className={`rounded-lg border p-4 space-y-3 ${
+                activePostponementRequest.status === "PENDING"
+                  ? "border-amber-200 bg-amber-50/80"
+                  : activePostponementRequest.status === "APPROVED"
+                  ? "border-purple-200 bg-purple-50/60"
+                  : "border-slate-200 bg-slate-50/60"
+              }`}
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
+                  <CalendarClock className="h-4 w-4 text-amber-600 shrink-0" />
+                  <span>Postponement Request</span>
+                  <StatusBadge
+                    status={activePostponementRequest.status}
+                    className="text-[11px] py-0.5"
+                  />
+                </div>
+                <span className="text-[11px] text-slate-500">
+                  Requested:{" "}
+                  {formatScheduledDateTime(activePostponementRequest.requestedAt)}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <p className="text-slate-500">Referenced Schedule</p>
+                  <p className="font-semibold text-slate-900 mt-0.5">
+                    {formatScheduledDateTime(
+                      activePostponementRequest.referencedScheduleStartAt
+                    )}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-slate-500">Supporting Proof Document</p>
+                  <div className="mt-0.5">
+                    <UploadedFileView
+                      file={activePostponementRequest.proofDocument}
+                      className="text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="text-xs">
+                <p className="text-slate-500">Provider&apos;s Reason</p>
+                <p className="mt-0.5 text-slate-800 whitespace-pre-wrap">
+                  {activePostponementRequest.reason}
+                </p>
+              </div>
+
+              {activePostponementRequest.adminDecisionMessage && (
+                <div className="text-xs border-t border-slate-200/70 pt-2">
+                  <p className="text-slate-500">Admin Decision Message</p>
+                  <p className="mt-0.5 text-slate-800 font-medium">
+                    {activePostponementRequest.adminDecisionMessage}
+                  </p>
+                </div>
+              )}
+
+              {issue.status === "PLANNED" &&
+                activePostponementRequest.status === "PENDING" && (
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPostponementReviewError("");
+                        setPostponementDecisionTarget("REJECT");
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 cursor-pointer"
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      <span>Reject Postponement</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPostponementReviewError("");
+                        setPostponementDecisionTarget("APPROVE");
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>Approve Postponement</span>
+                    </button>
+                  </div>
+                )}
+            </div>
+          )}
+
+          {scheduleHistory.length > 0 && (
+            <div className="space-y-1.5 pt-2 border-t border-slate-100 text-xs">
+              <div className="flex items-center gap-1.5 font-semibold text-slate-700">
+                <History className="h-3.5 w-3.5 text-slate-500" />
+                <span>Schedule History</span>
+              </div>
+              <ul className="space-y-1">
+                {scheduleHistory.map((h, idx) => (
+                  <li
+                    key={h.id || `${h.eventType}-${idx}`}
+                    className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 rounded bg-slate-50 px-3 py-1.5 border border-slate-100"
+                  >
+                    <span className="text-slate-700">
+                      {h.publicNote || h.eventType}
+                    </span>
+                    <span className="text-slate-400 shrink-0">
+                      {formatScheduledDateTime(h.occurredAt)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       )}
 
@@ -667,6 +889,20 @@ export const AdminIssueDetailsPage: React.FC = () => {
           if (!isReviewingCompletion) setCompletionRejectOpen(false);
         }}
       />
+      {/* Postponement Review Modal */}
+      {postponementDecisionTarget && (
+        <PostponementDecisionModal
+          isOpen={Boolean(postponementDecisionTarget)}
+          issueTitle={issue.title}
+          decision={postponementDecisionTarget}
+          isSubmitting={isReviewingPostponement}
+          errorMessage={postponementReviewError}
+          onConfirm={handleConfirmPostponementDecision}
+          onClose={() => {
+            if (!isReviewingPostponement) setPostponementDecisionTarget(null);
+          }}
+        />
+      )}
     </div>
   );
 };

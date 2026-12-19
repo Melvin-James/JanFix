@@ -2,6 +2,7 @@ import type { ICommunityChatRoomRepository } from "../../../domain/interface/ICo
 import type { ICommunityChatMessageRepository } from "../../../domain/interface/ICommunityChatMessageRepository.ts";
 import type { GetCommunityChatMessagesResponseDTO } from "../../dto/chat/CommunityChatDTO.ts";
 import type { AuthorizeCommunityChatAccessUseCase } from "./AuthorizeCommunityChatAccessUseCase.ts";
+import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
 import ApiError from "../../../shared/utils/apiError.ts";
 import { HttpStatusCode } from "../../../shared/enums/HttpStatusCode.ts";
 
@@ -23,10 +24,14 @@ export class GetCommunityChatMessagesUseCase {
         userId: string,
         query: GetChatMessagesQuery
     ): Promise<GetCommunityChatMessagesResponseDTO> {
-        await this._authorizeChat.execute(issueId, userId, "READ_HISTORY");
+        const { issue } = await this._authorizeChat.execute(issueId, userId, "READ_HISTORY");
 
-        const room = await this._chatRoomRepository.findOrCreateByIssueId(issueId);
-        if (!room.id) {
+        const isEnded =
+            issue.status === IssueStatus.RESOLVED || issue.status === IssueStatus.COMPLETED;
+        const room = isEnded
+            ? await this._chatRoomRepository.findByIssueId(issueId)
+            : await this._chatRoomRepository.findOrCreateByIssueId(issueId);
+        if (!room?.id) {
             return { messages: [], hasMore: false, nextCursor: null };
         }
 

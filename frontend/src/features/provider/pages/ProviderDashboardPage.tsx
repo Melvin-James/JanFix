@@ -49,6 +49,24 @@ function toModalIssue(item: ProviderDashboardWorkItem): Issue {
     status: item.status,
     executionDetails: item.executionDetails,
     selectedProposal: item.selectedProposal,
+    ...(item.fundingType
+      ? {
+          fundingSnapshot: {
+            fundingType: item.fundingType,
+            providerBudgetPaise: 0,
+            providerBudgetRupees: 0,
+            platformFeeRatePercent: 0,
+            platformFeePaise: 0,
+            platformFeeRupees: 0,
+            fundingTargetPaise: 0,
+            fundingTargetRupees: 0,
+            amountRaisedPaise: 0,
+            amountRaisedRupees: 0,
+            selectedProposalId: item.selectedProposal?.id ?? "",
+            selectedAt: item.createdAt ?? new Date().toISOString(),
+          },
+        }
+      : {}),
     goalReachedAt: item.goalReachedAt,
     isCommunityIssue: item.isCommunityIssue,
     createdAt: item.createdAt,
@@ -281,6 +299,7 @@ export const ProviderDashboardPage: React.FC = () => {
               workBuckets={dashboard.workBuckets}
               serverNowMs={serverNowMs}
               onOpenExecutionModal={setExecutionTarget}
+              onOpenExpectedStartDateModal={setStartDateTarget}
             />
 
             {/* Relevant Verified Opportunities */}
@@ -335,6 +354,11 @@ export const ProviderDashboardPage: React.FC = () => {
           issueId={startDateTarget.id}
           issueTitle={startDateTarget.title}
           initialDate={startDateTarget.executionDetails?.expectedStartDate}
+          fundingType={
+            startDateTarget.fundingType ??
+            startDateTarget.selectedProposal?.fundingType ??
+            "COMMUNITY_FUNDING"
+          }
           onClose={() => setStartDateTarget(null)}
           onSuccess={handleMutationSuccess}
         />

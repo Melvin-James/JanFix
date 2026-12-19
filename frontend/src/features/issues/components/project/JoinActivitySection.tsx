@@ -13,6 +13,10 @@ import type { Issue, CommunityActivityStatus, CommunityActivityRegistrationResul
 import { getCommunityActivityStatus } from "../../services/issueService";
 import { useAuthStore } from "../../../../store/authStore";
 import { hasRole } from "../../../../utils/auth";
+import {
+  getClosedRegistrationNotice,
+  isCommunityActivityRegistrationOpenForIssue,
+} from "../../utils/communityActivityEligibility";
 import { RegisterActivityModal } from "../activity/RegisterActivityModal";
 import { RegistrationSuccessModal } from "../activity/RegistrationSuccessModal";
 
@@ -39,24 +43,45 @@ export const JoinActivitySection: React.FC<JoinActivitySectionProps> = ({
     user && (hasRole(user, "ADMIN") || activeMode !== "USER")
   );
   const [statusData, setStatusData] = useState<CommunityActivityStatus | null>(null);
+  const [isLoadingStatus, setIsLoadingStatus] = useState<boolean>(
+    Boolean(issue.isCommunityIssue && !isBlockedFromCitizenActivity)
+  );
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   // Modals state
   const [isRegisterModalOpen, setIsRegisterModalOpen] = useState(false);
   const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
 
   const fetchStatus = useCallback(async () => {
-    if (!issue.isCommunityIssue || isBlockedFromCitizenActivity) return;
+    if (!issue.isCommunityIssue || isBlockedFromCitizenActivity) {
+      setIsLoadingStatus(false);
+      return;
+    }
+    setIsLoadingStatus(true);
+    setStatusError(null);
     try {
       const res = await getCommunityActivityStatus(issue.id);
       setStatusData(res.status);
-    } catch (err) {
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        (err instanceof Error ? err.message : "Failed to load registration status");
       console.error("Failed to load community activity status", err);
+      setStatusError(msg);
+    } finally {
+      setIsLoadingStatus(false);
     }
   }, [issue.id, issue.isCommunityIssue, isBlockedFromCitizenActivity]);
 
   useEffect(() => {
     fetchStatus();
-  }, [fetchStatus]);
+  }, [
+    fetchStatus,
+    issue.status,
+    issue.executionDetails?.executionStatus,
+    issue.executionDetails?.actualStartedAt,
+    issue.communityParticipantCount,
+  ]);
 
   // Only render when isCommunityIssue is true and user is eligible for citizen participation
   if (!issue.isCommunityIssue || isBlockedFromCitizenActivity) {
@@ -76,9 +101,21 @@ export const JoinActivitySection: React.FC<JoinActivitySectionProps> = ({
       ? statusData.requiresCommunityChat
       : initialChatRequired;
 
+  const isStatusEligible = isCommunityActivityRegistrationOpenForIssue(issue);
   const isFull = maxCapacity > 0 && currentParticipants >= maxCapacity;
-  const isLifecycleClosed = issue.status === "COMPLETED" || issue.status === "REJECTED";
-  const canRegister = !isJoined && !isFull && !isLifecycleClosed;
+  const isClosedByLifecycle =
+    !isStatusEligible ||
+    (statusData !== null && !statusData.isRegistrationOpen && !isFull);
+  const canRegister =
+    !isLoadingStatus &&
+    !statusError &&
+    !isJoined &&
+    !isClosedByLifecycle &&
+    !isFull &&
+    (statusData !== null ? statusData.isRegistrationOpen : maxCapacity > 0);
+  const closedNotice = !isStatusEligible
+    ? getClosedRegistrationNotice(issue.status, issue)
+    : "Community activity registration is currently closed.";
 
   const percentFilled = maxCapacity > 0
     ? Math.min(100, Math.round((currentParticipants / maxCapacity) * 100))
@@ -99,7 +136,16 @@ export const JoinActivitySection: React.FC<JoinActivitySectionProps> = ({
     onRefresh?.();
   };
 
-  const isChatPermittedStatus = ["FUNDRAISING", "PLANNED", "ONGOING"].includes(issue.status);
+  const isChatPermittedStatus = [
+    "FUNDRAISING",
+    "GOAL_REACHED",
+    "PLANNED",
+    "ONGOING",
+    "COMPLETED",
+    "RESOLVED",
+  ].includes(issue.status);
+  const isChatReadOnlyHistory =
+    issue.status === "RESOLVED" || issue.status === "COMPLETED";
   const showChatButton = requiresCommunityChat && isJoined && isChatPermittedStatus;
 
   const handleChatClick = () => {
@@ -130,16 +176,20 @@ export const JoinActivitySection: React.FC<JoinActivitySectionProps> = ({
           {/* Action Area */}
           <div className="flex flex-col items-start gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              {/* Conditional Chat Action: Only shown to registered users when chat is enabled & activity is active */}
+              {/* Conditional Chat Action: Shown to registered users; read-only history when resolved */}
               {showChatButton && (
                 <button
                   type="button"
                   onClick={handleChatClick}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50/80 hover:border-blue-300 transition-colors shadow-2xs cursor-pointer"
-                  title="Open community activity chat"
+                  title={
+                    isChatReadOnlyHistory
+                      ? "View archived community chat history"
+                      : "Open community activity chat"
+                  }
                 >
                   <MessageSquare className="h-3.5 w-3.5 text-blue-600" />
-                  <span>Chat</span>
+                  <span>{isChatReadOnlyHistory ? "View Chat History" : "Chat"}</span>
                 </button>
               )}
 
@@ -152,6 +202,33 @@ export const JoinActivitySection: React.FC<JoinActivitySectionProps> = ({
                 >
                   <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                   <span>Registered</span>
+                </button>
+              ) : statusError ? (
+                <button
+                  type="button"
+                  disabled
+                  className="inline-flex items-center gap-2 rounded-xl bg-slate-100 border border-slate-200 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-500 cursor-not-allowed shadow-2xs"
+                >
+                  <AlertCircle className="h-4 w-4 text-slate-400" />
+                  <span>Registration Unavailable</span>
+                </button>
+              ) : isLoadingStatus && statusData === null ? (
+                <button
+                  type="button"
+                  disabled
+                  className="inline-flex items-center gap-2 rounded-xl bg-slate-100 border border-slate-200 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-500 cursor-wait shadow-2xs"
+                >
+                  <span>Checking Availability...</span>
+                </button>
+              ) : isClosedByLifecycle ? (
+                <button
+                  type="button"
+                  disabled
+                  className="inline-flex items-center gap-2 rounded-xl bg-slate-100 border border-slate-200 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-500 cursor-not-allowed shadow-2xs"
+                  title={closedNotice}
+                >
+                  <AlertCircle className="h-4 w-4 text-slate-400" />
+                  <span>Registration Closed</span>
                 </button>
               ) : isFull ? (
                 <button
@@ -168,7 +245,7 @@ export const JoinActivitySection: React.FC<JoinActivitySectionProps> = ({
                   type="button"
                   onClick={() => setIsRegisterModalOpen(true)}
                   disabled={!canRegister}
-                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-emerald-700 active:bg-emerald-800 transition-all cursor-pointer"
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-emerald-700 active:bg-emerald-800 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <HandHeart className="h-4 w-4" />
                   <span>Participate / Join</span>
@@ -179,7 +256,30 @@ export const JoinActivitySection: React.FC<JoinActivitySectionProps> = ({
             {/* Sub-label under action */}
             {isJoined ? (
               <span className="text-[11px] font-medium text-emerald-700">
-                You're in! Check-in details shared before event.
+                {issue.status === "RESOLVED" || issue.status === "COMPLETED"
+                  ? "You participated in this community activity."
+                  : "You're in! Check-in details shared before event."}
+              </span>
+            ) : statusError ? (
+              <div role="alert" className="flex items-center gap-2 text-[11px] font-medium text-red-600">
+                <span>{statusError}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void fetchStatus();
+                  }}
+                  className="underline hover:text-red-800 cursor-pointer"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : isLoadingStatus && statusData === null ? (
+              <span className="text-[11px] font-medium text-slate-500">
+                Checking registration availability...
+              </span>
+            ) : isClosedByLifecycle ? (
+              <span className="text-[11px] font-medium text-slate-600">
+                {closedNotice}
               </span>
             ) : isFull ? (
               <span className="text-[11px] font-medium text-amber-700">
@@ -205,10 +305,18 @@ export const JoinActivitySection: React.FC<JoinActivitySectionProps> = ({
               </div>
               <span
                 className={`font-bold text-xs ${
-                  isFull ? "text-amber-700" : "text-emerald-700"
+                  isClosedByLifecycle
+                    ? "text-slate-600"
+                    : isFull
+                    ? "text-amber-700"
+                    : "text-emerald-700"
                 }`}
               >
-                {isFull ? "Registration Full" : `${remainingSlots} spots remaining`}
+                {isClosedByLifecycle
+                  ? "Registration Closed"
+                  : isFull
+                  ? "Registration Full"
+                  : `${remainingSlots} spots remaining`}
               </span>
             </div>
 
@@ -278,6 +386,10 @@ export const JoinActivitySection: React.FC<JoinActivitySectionProps> = ({
         issueId={issue.id}
         issueTitle={issue.title}
         onSuccess={handleRegistrationSuccess}
+        onRegistrationError={() => {
+          void fetchStatus();
+          onRefresh?.();
+        }}
       />
 
       <RegistrationSuccessModal

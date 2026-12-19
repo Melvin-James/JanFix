@@ -160,7 +160,8 @@ const registerCommunityActivityUseCase = new RegisterCommunityActivityUseCase(
 const getCommunityActivityStatusUseCase = new GetCommunityActivityStatusUseCase(
     communityActivityRegistrationRepository,
     issueRepository,
-    proposalRepository
+    proposalRepository,
+    privateIssueAccessPolicy
 );
 
 const issueController = new IssueController(

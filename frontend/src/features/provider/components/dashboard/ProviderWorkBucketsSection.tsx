@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
-import { Briefcase, CalendarClock, Shield } from "lucide-react";
+import { Briefcase, CalendarClock, CalendarPlus, Shield } from "lucide-react";
 import { SectionHeader } from "../../../../components/UI/SectionHeader";
 import { ProviderDashboardWorkCard } from "./ProviderDashboardWorkCard";
 import type {
@@ -19,12 +19,14 @@ interface ProviderWorkBucketsSectionProps {
   workBuckets: ProviderDashboardData["workBuckets"];
   serverNowMs: number;
   onOpenExecutionModal: (item: ProviderDashboardWorkItem) => void;
+  onOpenExpectedStartDateModal?: (item: ProviderDashboardWorkItem) => void;
 }
 
 export const ProviderWorkBucketsSection: React.FC<ProviderWorkBucketsSectionProps> = ({
   workBuckets,
   serverNowMs,
   onOpenExecutionModal,
+  onOpenExpectedStartDateModal,
 }) => {
   const [activeTab, setActiveTab] = useState<WorkTabKey>("upcoming");
 
@@ -193,7 +195,7 @@ export const ProviderWorkBucketsSection: React.FC<ProviderWorkBucketsSectionProp
             </span>
           </div>
           <p className="text-[11px] text-indigo-800">
-            Own-funded NGO activities bypass community operational support releases and maintain independent delivery tracking.
+            Own-funded NGO activities bypass community operational support releases. Set an expected start date to activate execution scheduling and work-start controls.
           </p>
           <div className="divide-y divide-indigo-100">
             {workBuckets.ngoOwnFundedPlanned.map((item) => (
@@ -202,12 +204,25 @@ export const ProviderWorkBucketsSection: React.FC<ProviderWorkBucketsSectionProp
                 className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
               >
                 <span className="font-medium text-slate-900">{item.title}</span>
-                <Link
-                  to={`/provider/issues/${item.id}`}
-                  className="font-semibold text-indigo-700 hover:underline"
-                >
-                  View Project
-                </Link>
+                <div className="flex items-center gap-3">
+                  {item.actionEligibility.canSubmitExpectedStartDate &&
+                    onOpenExpectedStartDateModal && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenExpectedStartDateModal(item)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
+                      >
+                        <CalendarPlus className="size-3.5" aria-hidden="true" />
+                        <span>Set Expected Start Date</span>
+                      </button>
+                    )}
+                  <Link
+                    to={`/provider/issues/${item.id}`}
+                    className="font-semibold text-indigo-700 hover:underline"
+                  >
+                    View Project
+                  </Link>
+                </div>
               </div>
             ))}
           </div>

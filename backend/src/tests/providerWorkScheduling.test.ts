@@ -41,6 +41,9 @@ import { UserRepository } from "../infrastructure/repositories/UserRepository.ts
 import { PrivateIssueMemberRepository } from "../infrastructure/repositories/PrivateIssueMemberRepository.ts";
 
 import { ReleaseOperationalSupportUseCase } from "../application/use-cases/issue/ReleaseOperationalSupportUseCase.ts";
+import { SubmitIssuePermissionUseCase } from "../application/use-cases/issue/SubmitIssuePermissionUseCase.ts";
+import { ReviewIssuePermissionUseCase } from "../application/use-cases/issue/ReviewIssuePermissionUseCase.ts";
+import { SubmitExpectedStartDateUseCase } from "../application/use-cases/issue/SubmitExpectedStartDateUseCase.ts";
 import { RequestWorkPostponementUseCase } from "../application/use-cases/issue/RequestWorkPostponementUseCase.ts";
 import { ReviewWorkPostponementUseCase } from "../application/use-cases/issue/ReviewWorkPostponementUseCase.ts";
 import { RescheduleWorkUseCase } from "../application/use-cases/issue/RescheduleWorkUseCase.ts";
@@ -1142,6 +1145,290 @@ async function runTests() {
         assert.equal(resolvedPublic.executionDetails?.executionStatus, undefined, "Resolved issue must not report ONGOING execution status");
 
         console.log("  ✓ Tests 20-26: Completion eligibility, rejection/resubmission, atomic final release & NGO isolation verified");
+
+        // =========================================================================
+        // TEST 27: Complete NGO_OWN_FUNDING lifecycle (NOC -> PLANNED -> schedule ->
+        //          24h postponement -> reschedule v2 -> stale v1 guard -> 30m delay ->
+        //          work start -> completion -> admin reject/resubmit/approve)
+        // =========================================================================
+        const ngoLifecycleId = new Types.ObjectId();
+        const ngoLifecyclePropId = new Types.ObjectId();
+        createdIssueIds.push(ngoLifecycleId);
+        createdProposalIds.push(ngoLifecyclePropId);
+
+        await ProposalModel.create({
+            _id: ngoLifecyclePropId,
+            issueId: ngoLifecycleId,
+            providerId: provider1._id,
+            providerType: ProviderType.NGO,
+            fundingType: ProposalFundingType.NGO_OWN_FUNDING,
+            issueSnapshot: { title: `NGO Full Lifecycle ${ts}`, description: "Own-funded lifecycle" },
+            estimatedTeamSize: 4,
+            estimatedDurationHours: 3,
+            budgetItems: [],
+            totalBudgetPaise: 0,
+            executionRoadmap: [
+                {
+                    heading: "Site Mobilization",
+                    description: "Deploy team & tools",
+                    startTime: "09:00",
+                    endTime: "12:00",
+                    order: 0,
+                },
+            ],
+            status: ProposalStatus.SELECTED,
+            submittedAt: new Date(),
+        });
+
+        await IssueModel.create({
+            _id: ngoLifecycleId,
+            createdBy: reporter._id,
+            title: `NGO Full Lifecycle ${ts}`,
+            description: "Own-funded lifecycle",
+            category: category._id,
+            images: [],
+            visibility: IssueVisibility.PUBLIC,
+            location: { address: "NGO Square", city: "Kochi", coordinates: { latitude: 9.9, longitude: 76.2 } },
+            status: IssueStatus.PERMISSION_PENDING,
+            selectedProposalId: ngoLifecyclePropId,
+            fundingSnapshot: {
+                fundingType: ProposalFundingType.NGO_OWN_FUNDING,
+                providerBudgetPaise: 0,
+                platformFeeRatePercent: 5,
+                platformFeePaise: 0,
+                fundingTargetPaise: 0,
+                amountRaisedPaise: 0,
+                selectedProposalId: ngoLifecyclePropId,
+                selectedAt: new Date(),
+            },
+        });
+
+        const submitNocUseCase = new SubmitIssuePermissionUseCase(issueRepo, proposalRepo, notificationRepo, userRepo);
+        const reviewNocUseCase = new ReviewIssuePermissionUseCase(issueRepo, proposalRepo, notificationRepo);
+        const submitExpectedStartDateUseCase = new SubmitExpectedStartDateUseCase(
+            issueRepo,
+            proposalRepo,
+            notificationRepo,
+            userRepo
+        );
+
+        await submitNocUseCase.execute({
+            issueId: ngoLifecycleId.toString(),
+            providerUserId: provider1._id.toString(),
+            authorityName: "Corporation",
+            document: {
+                key: "issues/noc/ngo-life.pdf",
+                originalName: "ngo-life.pdf",
+                mimeType: "application/pdf",
+                size: 1024,
+                url: "https://example.com/ngo-life.pdf",
+            },
+        });
+        const ngoAfterNoc = await reviewNocUseCase.execute({
+            issueId: ngoLifecycleId.toString(),
+            adminUserId: admin._id.toString(),
+            decision: "APPROVE",
+        });
+        assert.equal(ngoAfterNoc.status, IssueStatus.PLANNED);
+        assert.equal(ngoAfterNoc.executionDetails?.executionStatus, ExecutionStatus.UPCOMING);
+        assert(ngoAfterNoc.executionDetails?.plannedAt);
+
+        // Future calendar dates so tests work reliably regardless of current wall clock
+        const dayPlus2 = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const dayPlus5 = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+        const scheduledNgo = await submitExpectedStartDateUseCase.execute(
+            ngoLifecycleId.toString(),
+            provider1._id.toString(),
+            dayPlus2
+        );
+        assert.equal(scheduledNgo.executionDetails?.activeSchedule?.version, 1);
+        assert.equal(scheduledNgo.executionDetails?.originalSchedule?.version, 1);
+        const v1StartMs = new Date(scheduledNgo.executionDetails!.activeSchedule!.scheduledStartAt).getTime();
+
+        // Duplicate SubmitExpectedStartDate must be rejected once activeSchedule exists
+        await assert.rejects(
+            () =>
+                submitExpectedStartDateUseCase.execute(
+                    ngoLifecycleId.toString(),
+                    provider1._id.toString(),
+                    dayPlus5
+                ),
+            /already been activated/i
+        );
+
+        // Assigned work & Awaiting Completion queries include scheduled NGO project
+        const ngoAssigned = await getAssignedUseCase.execute(provider1._id.toString(), 1, 20, {
+            search: `NGO Full Lifecycle ${ts}`,
+        });
+        assert(ngoAssigned.issues.some((i) => i.id === ngoLifecycleId.toString()));
+        const ngoAwaiting = await getAwaitingUseCase.execute(1, 20, {
+            search: `NGO Full Lifecycle ${ts}`,
+        });
+        assert(ngoAwaiting.items.some((i) => i.id === ngoLifecycleId.toString()));
+
+        // 24h postponement rule: outside [T-24h, T) rejected, inside allowed
+        await assert.rejects(
+            () =>
+                requestPostponeUseCase.execute({
+                    issueId: ngoLifecycleId.toString(),
+                    providerUserId: provider1._id.toString(),
+                    reason: "Too early to postpone before 24h window",
+                    proofDocument: sampleProofDoc,
+                    serverNow: new Date(v1StartMs - 25 * 60 * 60 * 1000),
+                }),
+            /24 hours/i
+        );
+
+        await requestPostponeUseCase.execute({
+            issueId: ngoLifecycleId.toString(),
+            providerUserId: provider1._id.toString(),
+            reason: "Heavy rain forecast for site work",
+            proofDocument: sampleProofDoc,
+            serverNow: new Date(v1StartMs - 23 * 60 * 60 * 1000),
+        });
+        await reviewPostponeUseCase.execute({
+            issueId: ngoLifecycleId.toString(),
+            adminUserId: admin._id.toString(),
+            decision: "APPROVE",
+            decisionMessage: "Approved due to rain alert.",
+            serverNow: new Date(v1StartMs - 22 * 60 * 60 * 1000),
+        });
+
+        // Reschedule v2
+        const rescheduledNgo = await rescheduleUseCase.execute({
+            issueId: ngoLifecycleId.toString(),
+            providerUserId: provider1._id.toString(),
+            scheduledDate: dayPlus5,
+            executionRoadmap: [
+                {
+                    heading: "Revised Clearing Phase",
+                    description: "Rescheduled full execution",
+                    startTime: "14:00",
+                    endTime: "17:00",
+                    order: 0,
+                },
+            ],
+            serverNow: new Date(v1StartMs - 21 * 60 * 60 * 1000),
+        });
+        assert.equal(rescheduledNgo.executionDetails?.executionStatus, ExecutionStatus.RESCHEDULED);
+        assert.equal(rescheduledNgo.executionDetails?.activeSchedule?.version, 2);
+        const v2StartMs = new Date(rescheduledNgo.executionDetails!.activeSchedule!.scheduledStartAt).getTime();
+        const v2EndMs = new Date(rescheduledNgo.executionDetails!.activeSchedule!.scheduledCompletionAt).getTime();
+
+        // Stale v1 schedule must NOT trigger DELAYED or permit premature work start
+        await delayDetector.processOnce(new Date(v1StartMs + 35 * 60 * 1000));
+        const afterStaleScan = await IssueModel.findById(ngoLifecycleId).lean();
+        assert.equal(afterStaleScan?.executionDetails?.executionStatus, ExecutionStatus.RESCHEDULED);
+
+        await assert.rejects(
+            () =>
+                startWorkUseCase.execute({
+                    issueId: ngoLifecycleId.toString(),
+                    providerUserId: provider1._id.toString(),
+                    serverNow: new Date(v1StartMs + 5 * 60 * 1000),
+                }),
+            /scheduled start/i
+        );
+
+        // 30-minute delay rule on v2 activeSchedule
+        await delayDetector.processOnce(new Date(v2StartMs + 29 * 60 * 1000));
+        const before30m = await IssueModel.findById(ngoLifecycleId).lean();
+        assert.equal(before30m?.executionDetails?.executionStatus, ExecutionStatus.RESCHEDULED);
+
+        await delayDetector.processOnce(new Date(v2StartMs + 31 * 60 * 1000));
+        const after30m = await IssueModel.findById(ngoLifecycleId).lean();
+        assert.equal(after30m?.executionDetails?.executionStatus, ExecutionStatus.DELAYED);
+
+        // Passing v2EndMs WITHOUT completion + approval must NEVER auto-complete/resolve
+        await delayDetector.processOnce(new Date(v2EndMs + 2 * 60 * 60 * 1000));
+        const afterEndWithoutStart = await IssueModel.findById(ngoLifecycleId).lean();
+        assert.equal(afterEndWithoutStart?.status, IssueStatus.PLANNED);
+
+        // Unauthorized provider cannot start work; selected provider can start from DELAYED; duplicate rejected
+        await assert.rejects(
+            () =>
+                startWorkUseCase.execute({
+                    issueId: ngoLifecycleId.toString(),
+                    providerUserId: otherProvider._id.toString(),
+                    serverNow: new Date(v2StartMs + 35 * 60 * 1000),
+                }),
+            /selected service provider/i
+        );
+        const ngoStarted = await startWorkUseCase.execute({
+            issueId: ngoLifecycleId.toString(),
+            providerUserId: provider1._id.toString(),
+            serverNow: new Date(v2StartMs + 35 * 60 * 1000),
+        });
+        assert.equal(ngoStarted.executionDetails?.executionStatus, ExecutionStatus.ONGOING);
+        await assert.rejects(
+            () =>
+                startWorkUseCase.execute({
+                    issueId: ngoLifecycleId.toString(),
+                    providerUserId: provider1._id.toString(),
+                    serverNow: new Date(v2StartMs + 40 * 60 * 1000),
+                }),
+            /already been marked as started/i
+        );
+
+        // Completion unauthorized & premature checks + submit + reject + resubmit + admin approve
+        await assert.rejects(
+            () =>
+                submitCompletion.execute(
+                    ngoLifecycleId.toString(),
+                    otherProvider._id.toString(),
+                    completionProofSample,
+                    { description: "Unauthorized", serverNow: new Date(v2EndMs + 5 * 60 * 1000) }
+                ),
+            /selected service provider/i
+        );
+        await assert.rejects(
+            () =>
+                submitCompletion.execute(
+                    ngoLifecycleId.toString(),
+                    provider1._id.toString(),
+                    completionProofSample,
+                    { description: "Too early", serverNow: new Date(v2EndMs - 10 * 60 * 1000) }
+                ),
+            /scheduled completion time/i
+        );
+
+        const submittedNgoComp = await submitCompletion.execute(
+            ngoLifecycleId.toString(),
+            provider1._id.toString(),
+            completionProofSample,
+            { description: "Initial NGO completion evidence", serverNow: new Date(v2EndMs + 5 * 60 * 1000) }
+        );
+        assert.equal(submittedNgoComp.status, IssueStatus.PLANNED);
+        assert.equal(submittedNgoComp.executionDetails?.completionStatus, "PENDING");
+
+        // Passing scheduled end does not resolve without admin approval
+        const rejectedNgoComp = await reviewCompletion.execute({
+            issueId: ngoLifecycleId.toString(),
+            adminUserId: admin._id.toString(),
+            decision: "REJECT",
+            rejectionReason: "Need clearer after-cleanup photo.",
+        });
+        assert.equal(rejectedNgoComp.status, IssueStatus.PLANNED);
+        assert.equal(rejectedNgoComp.executionDetails?.completionStatus, "REJECTED");
+
+        await submitCompletion.execute(
+            ngoLifecycleId.toString(),
+            provider1._id.toString(),
+            completionProofSample,
+            { description: "Updated clear proof photo", serverNow: new Date(v2EndMs + 15 * 60 * 1000) }
+        );
+        const approvedNgoComp = await reviewCompletion.execute({
+            issueId: ngoLifecycleId.toString(),
+            adminUserId: admin._id.toString(),
+            decision: "APPROVE",
+        });
+        assert.equal(approvedNgoComp.status, IssueStatus.RESOLVED);
+        assert.equal(
+            await walletRepo.hasTransactionForIssue(ngoLifecycleId.toString(), "COMPLETION_RELEASE"),
+            false
+        );
+        console.log("  ✓ Test 27: Complete NGO_OWN_FUNDING lifecycle (schedule, 24h postpone, v2 reschedule, 30m delay, start, completion, admin review) verified");
         console.log("\nALL PROVIDER WORK SCHEDULING & POSTPONEMENT TESTS PASSED!");
     } finally {
         if (createdIssueIds.length > 0) {

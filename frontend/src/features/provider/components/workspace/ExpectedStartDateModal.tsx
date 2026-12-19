@@ -21,6 +21,7 @@ interface ExpectedStartDateModalProps {
   issueId: string;
   issueTitle: string;
   initialDate?: string | null;
+  fundingType?: "COMMUNITY_FUNDING" | "NGO_OWN_FUNDING";
   onClose: () => void;
   onSuccess: (updatedIssue: Issue) => void;
 }
@@ -30,6 +31,7 @@ export const ExpectedStartDateModal: React.FC<ExpectedStartDateModalProps> = ({
   issueId,
   issueTitle,
   initialDate,
+  fundingType = "COMMUNITY_FUNDING",
   onClose,
   onSuccess,
 }) => {
@@ -125,10 +127,21 @@ export const ExpectedStartDateModal: React.FC<ExpectedStartDateModalProps> = ({
 
         <form onSubmit={handleSubmit(onSubmit)} className="p-6 space-y-4" noValidate>
           <p className="text-xs text-slate-600 leading-relaxed">
-            Set the expected work-start date for{" "}
-            <strong className="text-slate-900">{issueTitle}</strong>. Administrators
-            will be notified that this project is ready for operational support
-            release.
+            {fundingType === "NGO_OWN_FUNDING" ? (
+              <>
+                Set the expected work-start date for{" "}
+                <strong className="text-slate-900">{issueTitle}</strong>. This
+                activates your project schedule from the selected proposal
+                roadmap and notifies administrators and participants.
+              </>
+            ) : (
+              <>
+                Set the expected work-start date for{" "}
+                <strong className="text-slate-900">{issueTitle}</strong>.
+                Administrators will be notified that this project is ready for
+                operational support release.
+              </>
+            )}
           </p>
 
           <div>
