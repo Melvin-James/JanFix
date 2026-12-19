@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 import { HttpStatusCode } from "../../../shared/enums/HttpStatusCode.ts";
 import ApiError from "../../../shared/utils/apiError.ts";
+import { ExecutionStatus } from "../../../domain/enums/ExecutionStatus.ts";
 import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
 import { ProposalFundingType } from "../../../domain/enums/ProposalFundingType.ts";
 import { NotificationType } from "../../../domain/enums/NotificationType.ts";
@@ -80,6 +81,10 @@ export class ReviewIssuePermissionUseCase {
         if (decision === "APPROVE") {
             updatePayload.permissionApprovedAt = now;
             updatePayload["permissionReview.rejectionReason"] = undefined;
+            if (isNgoOwn) {
+                updatePayload["executionDetails.plannedAt"] = now;
+                updatePayload["executionDetails.executionStatus"] = ExecutionStatus.UPCOMING;
+            }
         } else {
             updatePayload["permissionReview.rejectionReason"] = rejectionReason!.trim();
         }

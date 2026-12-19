@@ -8,6 +8,7 @@ import type { IProposalRepository } from "../../../domain/interface/IProposalRep
 import type { IIssueRepository } from "../../../domain/interface/IIssueRepository.ts";
 import type { PrivateIssueAccessPolicy } from "../../services/PrivateIssueAccessPolicy.ts";
 import { CommunityActivityRegistrationError } from "../../../domain/interface/ICommunityActivityRegistrationRepository.ts";
+import { isCommunityActivityRegistrationStatusOpen } from "../../../domain/policies/communityActivityRegistrationPolicy.ts";
 import ApiError from "../../../shared/utils/apiError.ts";
 import { HttpStatusCode } from "../../../shared/enums/HttpStatusCode.ts";
 import { AppMessages } from "../../../shared/constants/messages.ts";
@@ -64,20 +65,30 @@ export class RegisterCommunityActivityUseCase implements IRegisterCommunityActiv
                 serverNow
             );
 
-            // Fetch selected proposal to check if community chat is enabled
-            const issue = await this._issueRepo.findById(issueId);
-            let requiresCommunityChat = false;
-            if (issue?.selectedProposalId) {
-                const proposal = await this._proposalRepo.findById(issue.selectedProposalId);
-                requiresCommunityChat = Boolean(proposal?.ngoDetails?.requiresCommunityChat);
+            let requiresCommunityChat = result.requiresCommunityChat;
+            if (requiresCommunityChat === undefined) {
+                const issue = await this._issueRepo.findById(issueId);
+                requiresCommunityChat = false;
+                if (issue?.selectedProposalId) {
+                    const proposal = await this._proposalRepo.findById(issue.selectedProposalId);
+                    requiresCommunityChat = Boolean(proposal?.ngoDetails?.requiresCommunityChat);
+                }
             }
+
+            const isRegistrationOpen =
+                result.remainingSlots > 0 &&
+                (result.issueStatus === undefined ||
+                    isCommunityActivityRegistrationStatusOpen(
+                        result.issueStatus,
+                        result.fundingType
+                    ));
 
             return {
                 isRegistered: true,
                 currentParticipants: result.participantCount,
                 maxCapacity: result.maxCapacity,
                 remainingSlots: result.remainingSlots,
-                isRegistrationOpen: result.remainingSlots > 0,
+                isRegistrationOpen,
                 requiresCommunityChat,
                 registrationId: result.registration.id || "",
                 registeredAt: result.registration.registeredAt.toISOString(),
@@ -99,6 +110,8 @@ export class RegisterCommunityActivityUseCase implements IRegisterCommunityActiv
                         throw new ApiError(HttpStatusCode.BAD_REQUEST, error.message);
                     case "USER_NOT_FOUND":
                         throw new ApiError(HttpStatusCode.NOT_FOUND, AppMessages.ERROR.USER_NOT_FOUND);
+                    case "USER_NOT_ELIGIBLE":
+                        throw new ApiError(HttpStatusCode.FORBIDDEN, error.message);
                     case "ALREADY_REGISTERED":
                         throw new ApiError(HttpStatusCode.CONFLICT, "You are already registered for this community activity");
                     case "CAPACITY_FULL":

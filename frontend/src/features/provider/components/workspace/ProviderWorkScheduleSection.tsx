@@ -19,6 +19,7 @@ import { providerExecutionService } from "../../services/providerExecutionServic
 import { PostponementRequestModal } from "./PostponementRequestModal";
 import { RescheduleWorkModal } from "./RescheduleWorkModal";
 import { UpdateCompletionModal } from "./UpdateCompletionModal";
+import { ExpectedStartDateModal } from "./ExpectedStartDateModal";
 import {
   formatScheduledDateTime,
   formatTimeRemaining,
@@ -41,6 +42,7 @@ export const ProviderWorkScheduleSection: React.FC<
   const [postponeOpen, setPostponeOpen] = useState(false);
   const [rescheduleOpen, setRescheduleOpen] = useState(false);
   const [completionModalOpen, setCompletionModalOpen] = useState(false);
+  const [expectedStartDateOpen, setExpectedStartDateOpen] = useState(false);
   const [startConfirmOpen, setStartConfirmOpen] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
   const [startError, setStartError] = useState("");
@@ -79,6 +81,18 @@ export const ProviderWorkScheduleSection: React.FC<
     ? new Date(activeSchedule.scheduledStartAt).getTime()
     : null;
   const hasValidActiveStart = activeStartMs !== null && !Number.isNaN(activeStartMs);
+
+  const isNgoOwnFunded =
+    issue.fundingSnapshot?.fundingType === "NGO_OWN_FUNDING" ||
+    issue.selectedProposal?.fundingType === "NGO_OWN_FUNDING";
+
+  const needsNgoInitialSchedule =
+    isNgoOwnFunded &&
+    issue.status === "PLANNED" &&
+    !hasValidActiveStart &&
+    !exec?.actualStartedAt &&
+    (execStatus === "UPCOMING" || !execStatus) &&
+    !exec?.completionStatus;
 
   const isWithinPostponementWindow =
     hasValidActiveStart &&
@@ -329,8 +343,29 @@ export const ProviderWorkScheduleSection: React.FC<
         </div>
       )}
 
+      {needsNgoInitialSchedule && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50/80 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-blue-900">
+          <div className="space-y-1">
+            <p className="font-semibold">Set Expected Start Date to Activate Schedule</p>
+            <p>
+              Authority permission is approved. Set your expected work-start date to
+              initialize the active execution schedule and enable postponement &amp;
+              work-start controls.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setExpectedStartDateOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 shrink-0 cursor-pointer"
+          >
+            <Calendar className="h-4 w-4" />
+            <span>Set Expected Start Date</span>
+          </button>
+        </div>
+      )}
+
       {/* Provider action buttons */}
-      {issue.status === "PLANNED" && (
+      {issue.status === "PLANNED" && !needsNgoInitialSchedule && (
         <div className="flex flex-wrap items-center gap-3">
           {(execStatus === "UPCOMING" || execStatus === "RESCHEDULED") && (
             <button
@@ -531,6 +566,16 @@ export const ProviderWorkScheduleSection: React.FC<
         isOpen={completionModalOpen}
         issue={issue}
         onClose={() => setCompletionModalOpen(false)}
+        onSuccess={onIssueUpdated}
+      />
+
+      <ExpectedStartDateModal
+        isOpen={expectedStartDateOpen}
+        issueId={issue.id}
+        issueTitle={issue.title}
+        initialDate={exec?.expectedStartDate}
+        fundingType={isNgoOwnFunded ? "NGO_OWN_FUNDING" : "COMMUNITY_FUNDING"}
+        onClose={() => setExpectedStartDateOpen(false)}
         onSuccess={onIssueUpdated}
       />
 

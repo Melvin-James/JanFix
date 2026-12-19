@@ -11,6 +11,7 @@ import type { INotificationRepository } from "../../../domain/interface/INotific
 import type { IUserRepository } from "../../../domain/interface/IUserRepository.ts";
 import { UserRepository } from "../../../infrastructure/repositories/UserRepository.ts";
 import { IssueModel } from "../../../infrastructure/models/IssueModel.ts";
+import { CommunityChatRoomModel } from "../../../infrastructure/models/CommunityChatRoomModel.ts";
 import { IssueMapper } from "../../../infrastructure/mappers/IssueMapper.ts";
 import {
     NotificationOutboxService,
@@ -350,6 +351,20 @@ export class ReviewIssueCompletionUseCase {
                     "Completion approval failed because the issue state changed concurrently."
                 );
             }
+
+            await CommunityChatRoomModel.updateOne(
+                {
+                    issueId: new Types.ObjectId(issueId),
+                    status: { $ne: "ARCHIVED" },
+                },
+                {
+                    $set: {
+                        status: "ARCHIVED",
+                        archivedAt: now,
+                    },
+                },
+                { session }
+            );
 
             if (isCommunityFunded && finalReleasePaise > 0) {
                 await this._walletRepository.creditWalletAtomic(

@@ -815,10 +815,51 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
     private _buildAwaitingCompletionBaseQuery(): IssueFilter {
         return {
             status: { $in: [IssueStatus.PLANNED, IssueStatus.ONGOING] },
+            selectedProposalId: { $exists: true, $ne: null },
+            $or: [
+                {
+                    "fundingSnapshot.fundingType": ProposalFundingType.COMMUNITY_FUNDING,
+                    "fundingSnapshot.operationalSupportReleasedAt": { $exists: true, $ne: null },
+                    "fundingSnapshot.finalReleaseCreditedAt": { $exists: false },
+                },
+                {
+                    "fundingSnapshot.fundingType": ProposalFundingType.NGO_OWN_FUNDING,
+                    $or: [
+                        { "executionDetails.activeSchedule.scheduledStartAt": { $type: "date" } },
+                        { "executionDetails.actualStartedAt": { $exists: true, $ne: null } },
+                        {
+                            "executionDetails.executionStatus": {
+                                $in: [
+                                    ExecutionStatus.POSTPONEMENT_REQUESTED,
+                                    ExecutionStatus.POSTPONED,
+                                    ExecutionStatus.RESCHEDULED,
+                                    ExecutionStatus.ONGOING,
+                                    ExecutionStatus.DELAYED,
+                                ],
+                            },
+                        },
+                        {
+                            "executionDetails.completionStatus": {
+                                $in: ["PENDING", "APPROVED", "REJECTED"],
+                            },
+                        },
+                    ],
+                },
+            ],
+        };
+    }
+
+    private _buildMissingScheduleBaseQuery(): IssueFilter {
+        return {
+            status: { $in: [IssueStatus.PLANNED, IssueStatus.ONGOING] },
             "fundingSnapshot.fundingType": ProposalFundingType.COMMUNITY_FUNDING,
             selectedProposalId: { $exists: true, $ne: null },
             "fundingSnapshot.operationalSupportReleasedAt": { $exists: true, $ne: null },
             "fundingSnapshot.finalReleaseCreditedAt": { $exists: false },
+            $or: [
+                { "executionDetails.activeSchedule.scheduledStartAt": { $exists: false } },
+                { "executionDetails.activeSchedule.scheduledStartAt": null },
+            ],
         };
     }
 
@@ -1060,6 +1101,7 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
         missingScheduleCount: number;
     }> {
         const base = this._buildAwaitingCompletionBaseQuery();
+        const missingScheduleBase = this._buildMissingScheduleBaseQuery();
         const [pendingPostponementCount, delayedWorkCount, missingScheduleCount] = await Promise.all([
             IssueModel.countDocuments({
                 ...base,
@@ -1069,13 +1111,7 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
                 ...base,
                 "executionDetails.executionStatus": ExecutionStatus.DELAYED,
             }),
-            IssueModel.countDocuments({
-                ...base,
-                $or: [
-                    { "executionDetails.activeSchedule.scheduledStartAt": { $exists: false } },
-                    { "executionDetails.activeSchedule.scheduledStartAt": null },
-                ],
-            }),
+            IssueModel.countDocuments(missingScheduleBase),
         ]);
         return { pendingPostponementCount, delayedWorkCount, missingScheduleCount };
     }
@@ -1132,6 +1168,7 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
     ): Promise<AdminDashboardRawSummary> {
         const threshold = getReviewEligibilityThreshold(serverNow);
         const awaitingBase = this._buildAwaitingCompletionBaseQuery();
+        const missingScheduleBase = this._buildMissingScheduleBaseQuery();
         const readyBase = this._buildReadyToReleaseBaseQuery();
 
         const [
@@ -1390,23 +1427,11 @@ export class IssueRepository extends BaseRepository<Issue> implements IIssueRepo
                 ...awaitingBase,
                 "executionDetails.executionStatus": ExecutionStatus.DELAYED,
             }),
-            IssueModel.find({
-                ...awaitingBase,
-                $or: [
-                    { "executionDetails.activeSchedule.scheduledStartAt": { $exists: false } },
-                    { "executionDetails.activeSchedule.scheduledStartAt": null },
-                ],
-            })
+            IssueModel.find(missingScheduleBase)
                 .sort({ "fundingSnapshot.operationalSupportReleasedAt": -1, updatedAt: -1 })
                 .limit(10)
                 .populate("category", "name"),
-            IssueModel.countDocuments({
-                ...awaitingBase,
-                $or: [
-                    { "executionDetails.activeSchedule.scheduledStartAt": { $exists: false } },
-                    { "executionDetails.activeSchedule.scheduledStartAt": null },
-                ],
-            }),
+            IssueModel.countDocuments(missingScheduleBase),
             IssueModel.find({
                 "fundingSnapshot.fundingType": ProposalFundingType.COMMUNITY_FUNDING,
                 status: {

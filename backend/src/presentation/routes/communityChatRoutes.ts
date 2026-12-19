@@ -9,6 +9,8 @@ import { ProposalRepository } from "../../infrastructure/repositories/ProposalRe
 import { CommunityActivityRegistrationRepository } from "../../infrastructure/repositories/CommunityActivityRegistrationRepository.ts";
 import { CommunityChatRoomRepository } from "../../infrastructure/repositories/CommunityChatRoomRepository.ts";
 import { CommunityChatMessageRepository } from "../../infrastructure/repositories/CommunityChatMessageRepository.ts";
+import { PrivateIssueMemberRepository } from "../../infrastructure/repositories/PrivateIssueMemberRepository.ts";
+import { PrivateIssueAccessPolicy } from "../../application/services/PrivateIssueAccessPolicy.ts";
 import { AuthorizeCommunityChatAccessUseCase } from "../../application/use-cases/chat/AuthorizeCommunityChatAccessUseCase.ts";
 import { GetCommunityChatRoomUseCase } from "../../application/use-cases/chat/GetCommunityChatRoomUseCase.ts";
 import { GetCommunityChatMessagesUseCase } from "../../application/use-cases/chat/GetCommunityChatMessagesUseCase.ts";
@@ -22,13 +24,16 @@ const proposalRepository = new ProposalRepository();
 const registrationRepository = new CommunityActivityRegistrationRepository();
 const chatRoomRepository = new CommunityChatRoomRepository();
 const chatMessageRepository = new CommunityChatMessageRepository();
+const privateIssueMemberRepository = new PrivateIssueMemberRepository();
+const privateAccessPolicy = new PrivateIssueAccessPolicy(privateIssueMemberRepository);
 
 export const authorizeCommunityChatAccessUseCase = new AuthorizeCommunityChatAccessUseCase(
     userRepository,
     issueRepository,
     proposalRepository,
     registrationRepository,
-    chatRoomRepository
+    chatRoomRepository,
+    privateAccessPolicy
 );
 
 const getChatRoomUseCase = new GetCommunityChatRoomUseCase(

@@ -3,12 +3,17 @@ import { Send, Loader2 } from "lucide-react";
 
 export interface ChatInputProps {
   disabled: boolean;
+  archived?: boolean;
   onSend: (message: string) => Promise<boolean>;
 }
 
 const MAX_LENGTH = 2000;
 
-export const ChatInput: React.FC<ChatInputProps> = ({ disabled, onSend }) => {
+export const ChatInput: React.FC<ChatInputProps> = ({
+  disabled,
+  archived = false,
+  onSend,
+}) => {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
 
@@ -44,7 +49,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({ disabled, onSend }) => {
             onKeyDown={handleKeyDown}
             disabled={disabled || sending}
             placeholder={
-              disabled
+              archived
+                ? "This activity is resolved. Chat is read-only — new messages cannot be sent."
+                : disabled
                 ? "Connecting to chat..."
                 : "Type a message... (Enter to send, Shift+Enter for newline)"
             }

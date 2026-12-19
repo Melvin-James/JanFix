@@ -73,40 +73,55 @@ export class GetProviderAssignedWorkUseCase {
             issueIds.push(pDoc.issueId);
         }
 
+        const andConditions: Record<string, unknown>[] = [
+            {
+                $or: [
+                    {
+                        "fundingSnapshot.fundingType": ProposalFundingType.COMMUNITY_FUNDING,
+                        "fundingSnapshot.operationalSupportReleasedAt": { $exists: true },
+                    },
+                    {
+                        "fundingSnapshot.fundingType": ProposalFundingType.NGO_OWN_FUNDING,
+                        status: { $in: [IssueStatus.PLANNED, IssueStatus.ONGOING] },
+                    },
+                ],
+            },
+        ];
+
         const query: Record<string, unknown> = {
             _id: { $in: issueIds },
-            "fundingSnapshot.fundingType": ProposalFundingType.COMMUNITY_FUNDING,
-            "fundingSnapshot.operationalSupportReleasedAt": { $exists: true },
             status: { $nin: [IssueStatus.RESOLVED, IssueStatus.COMPLETED] },
         };
 
         if (filters?.executionStatus && filters.executionStatus !== "ALL") {
             const requested = filters.executionStatus.toUpperCase();
             if (requested === ExecutionStatus.UPCOMING) {
-                query.$or = [
-                    { "executionDetails.executionStatus": ExecutionStatus.UPCOMING },
-                    { "executionDetails.executionStatus": { $exists: false } },
-                ];
+                andConditions.push({
+                    $or: [
+                        { "executionDetails.executionStatus": ExecutionStatus.UPCOMING },
+                        { "executionDetails.executionStatus": { $exists: false } },
+                    ],
+                });
             } else if (Object.values(ExecutionStatus).includes(requested as ExecutionStatus)) {
-                query["executionDetails.executionStatus"] = requested;
+                andConditions.push({ "executionDetails.executionStatus": requested });
             }
         }
 
         if (filters?.search && filters.search.trim()) {
             const escaped = filters.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
             const regex = new RegExp(escaped, "i");
-            const searchOr = [
-                { title: regex },
-                { description: regex },
-                { "location.city": regex },
-                { "location.address": regex },
-            ];
-            if (query.$or) {
-                query.$and = [{ $or: query.$or }, { $or: searchOr }];
-                delete query.$or;
-            } else {
-                query.$or = searchOr;
-            }
+            andConditions.push({
+                $or: [
+                    { title: regex },
+                    { description: regex },
+                    { "location.city": regex },
+                    { "location.address": regex },
+                ],
+            });
+        }
+
+        if (andConditions.length > 0) {
+            query.$and = andConditions;
         }
 
         const [docs, total] = await Promise.all([

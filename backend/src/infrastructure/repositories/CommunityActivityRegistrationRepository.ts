@@ -12,9 +12,17 @@ import { CommunityActivityRegistrationMapper } from "../mappers/CommunityActivit
 import { IssueModel } from "../models/IssueModel.ts";
 import { ProposalModel } from "../models/ProposalModel.ts";
 import { UserModel } from "../models/UserModel.ts";
+import { IssueMapper } from "../mappers/IssueMapper.ts";
+import { ProposalMapper } from "../mappers/ProposalMapper.ts";
+import { AccountStatus } from "../../domain/enums/AccountStatus.ts";
+import { ExecutionStatus } from "../../domain/enums/ExecutionStatus.ts";
 import { IssueStatus } from "../../domain/enums/IssueStatus.ts";
-import { ProposalStatus } from "../../domain/enums/ProposalStatus.ts";
-import { NgoParticipationMode } from "../../domain/enums/NgoParticipationMode.ts";
+import { ProposalFundingType } from "../../domain/enums/ProposalFundingType.ts";
+import { Role } from "../../domain/enums/Role.ts";
+import {
+    COMMUNITY_ACTIVITY_REGISTRATION_ELIGIBLE_STATUSES,
+    evaluateCommunityActivityRegistrationEligibility,
+} from "../../domain/policies/communityActivityRegistrationPolicy.ts";
 
 export class CommunityActivityRegistrationRepository
     implements ICommunityActivityRegistrationRepository
@@ -40,10 +48,21 @@ export class CommunityActivityRegistrationRepository
             session.startTransaction();
 
             try {
-                // 1. Validate user exists within transaction
+                // 1. Validate user exists and is an active citizen participant within transaction
                 const user = await UserModel.findById(userObjectId).session(session);
                 if (!user) {
                     throw new CommunityActivityRegistrationError("USER_NOT_FOUND", "Authenticated user not found");
+                }
+
+                if (
+                    user.accountStatus === AccountStatus.BLOCKED ||
+                    user.roles?.includes(Role.ADMIN) ||
+                    !user.roles?.includes(Role.USER)
+                ) {
+                    throw new CommunityActivityRegistrationError(
+                        "USER_NOT_ELIGIBLE",
+                        "Only active citizen accounts are permitted to register for community activities"
+                    );
                 }
 
                 // 2. Validate issue exists within transaction
@@ -52,62 +71,29 @@ export class CommunityActivityRegistrationRepository
                     throw new CommunityActivityRegistrationError("ISSUE_NOT_FOUND", "Civic issue not found");
                 }
 
-                // 3. Validate issue is designated as an open community activity
-                if (!issue.isCommunityIssue) {
+                // 3. Load selected proposal (if present) and evaluate authoritative registration eligibility
+                const proposal = issue.selectedProposalId
+                    ? await ProposalModel.findById(issue.selectedProposalId).session(session)
+                    : null;
+
+                const issueEntity = IssueMapper.toEntity(issue);
+                const proposalEntity = proposal ? ProposalMapper.toEntity(proposal) : null;
+
+                const eligibility = evaluateCommunityActivityRegistrationEligibility({
+                    issue: issueEntity,
+                    proposal: proposalEntity,
+                });
+
+                if (!eligibility.eligible) {
                     throw new CommunityActivityRegistrationError(
-                        "NOT_COMMUNITY_ISSUE",
-                        "This issue is not designated as an open community activity"
+                        eligibility.reason,
+                        eligibility.message
                     );
                 }
 
-                // 4. Validate registration eligibility based on issue lifecycle
-                const eligibleStatuses = [IssueStatus.FUNDRAISING, IssueStatus.PLANNED, IssueStatus.ONGOING];
-                if (!eligibleStatuses.includes(issue.status)) {
-                    throw new CommunityActivityRegistrationError(
-                        "REGISTRATION_CLOSED",
-                        `Community activity registration is closed (current issue status: ${issue.status})`
-                    );
-                }
+                const { expectedParticipants, fundingType } = eligibility;
 
-                // 5. Validate selected proposal
-                if (!issue.selectedProposalId) {
-                    throw new CommunityActivityRegistrationError(
-                        "PROPOSAL_NOT_FOUND",
-                        "No selected proposal associated with this community activity"
-                    );
-                }
-
-                const proposal = await ProposalModel.findById(issue.selectedProposalId).session(session);
-                if (!proposal || proposal.status !== ProposalStatus.SELECTED) {
-                    throw new CommunityActivityRegistrationError(
-                        "PROPOSAL_NOT_FOUND",
-                        "The selected proposal is invalid or not in SELECTED status"
-                    );
-                }
-
-                if (proposal.issueId.toString() !== issueObjectId.toString()) {
-                    throw new CommunityActivityRegistrationError(
-                        "PROPOSAL_NOT_FOUND",
-                        "The selected proposal does not belong to this issue"
-                    );
-                }
-
-                if (proposal.ngoDetails?.participationMode !== NgoParticipationMode.OPEN_COMMUNITY) {
-                    throw new CommunityActivityRegistrationError(
-                        "INVALID_PARTICIPATION_MODE",
-                        "This activity's selected proposal is not configured for OPEN_COMMUNITY participation"
-                    );
-                }
-
-                const expectedParticipants = proposal.ngoDetails?.expectedParticipants;
-                if (!expectedParticipants || expectedParticipants <= 0) {
-                    throw new CommunityActivityRegistrationError(
-                        "INVALID_CAPACITY",
-                        "Selected proposal does not specify a valid expected participant capacity"
-                    );
-                }
-
-                // 6. Check if user is already registered (fast check within session)
+                // 4. Check if user is already registered (fast check within session)
                 const existingReg = await CommunityActivityRegistrationModel.findOne({
                     issueId: issueObjectId,
                     userId: userObjectId,
@@ -120,16 +106,69 @@ export class CommunityActivityRegistrationRepository
                     );
                 }
 
-                // 7. Atomic capacity reservation on Issue
-                // Only increments if current count is strictly less than expected participants,
-                // or if communityParticipantCount is not yet initialized on legacy Issue documents.
-                const updatedIssue = await IssueModel.findOneAndUpdate(
+                // 5. Atomic capacity & lifecycle reservation on Issue
+                // Guards against concurrent capacity exhaustion and concurrent lifecycle transitions
+                // (e.g., -> PLANNED for community-funded, or -> WORK_STARTED / RESOLVED for own-funded).
+                const atomicAndConditions: Record<string, unknown>[] = [
                     {
-                        _id: issueObjectId,
                         $or: [
                             { communityParticipantCount: { $lt: expectedParticipants } },
                             { communityParticipantCount: { $exists: false } },
                         ],
+                    },
+                ];
+
+                if (fundingType === ProposalFundingType.NGO_OWN_FUNDING) {
+                    atomicAndConditions.push(
+                        { status: IssueStatus.PLANNED },
+                        { "permissionReview.status": "APPROVED" },
+                        {
+                            $or: [
+                                { "fundingSnapshot.fundingType": ProposalFundingType.NGO_OWN_FUNDING },
+                                { "fundingSnapshot.fundingType": { $exists: false } },
+                                { "fundingSnapshot.fundingType": null },
+                            ],
+                        },
+                        {
+                            $or: [
+                                { "executionDetails.actualStartedAt": { $exists: false } },
+                                { "executionDetails.actualStartedAt": null },
+                            ],
+                        },
+                        { "executionDetails.executionStatus": { $ne: ExecutionStatus.ONGOING } },
+                        {
+                            $or: [
+                                { "executionDetails.completionSubmittedAt": { $exists: false } },
+                                { "executionDetails.completionSubmittedAt": null },
+                            ],
+                        },
+                        {
+                            $or: [
+                                { "executionDetails.completionStatus": { $exists: false } },
+                                { "executionDetails.completionStatus": null },
+                            ],
+                        },
+                        { "executionDetails.scheduleHistory.eventType": { $ne: "WORK_STARTED" } }
+                    );
+                } else {
+                    atomicAndConditions.push(
+                        { status: { $in: [...COMMUNITY_ACTIVITY_REGISTRATION_ELIGIBLE_STATUSES] } },
+                        {
+                            $or: [
+                                { permissionReview: { $exists: false } },
+                                { permissionReview: null },
+                                { "permissionReview.status": "APPROVED" },
+                            ],
+                        }
+                    );
+                }
+
+                const updatedIssue = await IssueModel.findOneAndUpdate(
+                    {
+                        _id: issueObjectId,
+                        isCommunityIssue: true,
+                        selectedProposalId: proposal!._id,
+                        $and: atomicAndConditions,
                     },
                     {
                         $inc: { communityParticipantCount: 1 },
@@ -138,13 +177,30 @@ export class CommunityActivityRegistrationRepository
                 );
 
                 if (!updatedIssue) {
+                    const latestIssue = await IssueModel.findById(issueObjectId).session(session);
+                    if (!latestIssue) {
+                        throw new CommunityActivityRegistrationError("ISSUE_NOT_FOUND", "Civic issue not found");
+                    }
+                    const latestProposal = latestIssue.selectedProposalId
+                        ? await ProposalModel.findById(latestIssue.selectedProposalId).session(session)
+                        : null;
+                    const latestEligibility = evaluateCommunityActivityRegistrationEligibility({
+                        issue: IssueMapper.toEntity(latestIssue),
+                        proposal: latestProposal ? ProposalMapper.toEntity(latestProposal) : null,
+                    });
+                    if (!latestEligibility.eligible) {
+                        throw new CommunityActivityRegistrationError(
+                            latestEligibility.reason,
+                            latestEligibility.message
+                        );
+                    }
                     throw new CommunityActivityRegistrationError(
                         "CAPACITY_FULL",
                         "Community activity participant capacity has been reached"
                     );
                 }
 
-                // 8. Create registration document within session
+                // 6. Create registration document within session
                 const [regDoc] = await CommunityActivityRegistrationModel.create(
                     [
                         {
@@ -163,7 +219,7 @@ export class CommunityActivityRegistrationRepository
                     );
                 }
 
-                // 9. Persist user's phone number within session
+                // 7. Persist user's phone number within session
                 if (normalizedPhoneNumber) {
                     await UserModel.findByIdAndUpdate(
                         userObjectId,
@@ -172,7 +228,7 @@ export class CommunityActivityRegistrationRepository
                     );
                 }
 
-                // 10. Commit transaction
+                // 8. Commit transaction
                 await session.commitTransaction();
 
                 const currentParticipantCount = updatedIssue.communityParticipantCount;
@@ -183,6 +239,9 @@ export class CommunityActivityRegistrationRepository
                     participantCount: currentParticipantCount,
                     maxCapacity: expectedParticipants,
                     remainingSlots,
+                    requiresCommunityChat: Boolean(proposal?.ngoDetails?.requiresCommunityChat),
+                    issueStatus: updatedIssue.status,
+                    ...(fundingType !== undefined ? { fundingType } : {}),
                 };
             } catch (error: unknown) {
                 await session.abortTransaction();

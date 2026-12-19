@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Briefcase, MapPin, Calendar, CheckCircle2, Clock, Loader2 } from "lucide-react";
+import { Briefcase, MapPin, Calendar, CalendarPlus, CheckCircle2, Clock, Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
 import ProviderLayout from "../components/workspace/ProviderLayout";
 import { StatusBadge } from "../../../components/UI/StatusBadge";
@@ -8,6 +8,7 @@ import { SearchBar } from "../../../components/UI/SearchBar";
 import { FilterSelect } from "../../../components/UI/FilterSelect";
 import { ProviderExecutionModal } from "../components/workspace/ProviderExecutionModal";
 import { UpdateCompletionModal } from "../components/workspace/UpdateCompletionModal";
+import { ExpectedStartDateModal } from "../components/workspace/ExpectedStartDateModal";
 import {
   providerExecutionService,
   type AssignedWorkIssueItem,
@@ -50,6 +51,7 @@ export const ProviderAssignedWorkPage: React.FC = () => {
   );
   const [executionTarget, setExecutionTarget] = useState<AssignedWorkIssueItem | null>(null);
   const [completionTarget, setCompletionTarget] = useState<AssignedWorkIssueItem | null>(null);
+  const [startDateTarget, setStartDateTarget] = useState<AssignedWorkIssueItem | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {
@@ -161,7 +163,7 @@ export const ProviderAssignedWorkPage: React.FC = () => {
             <span>Assigned Work</span>
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Community-funded projects where operational support has been released to your JanFix wallet.
+            Active community-funded projects and approved NGO own-funded work ready for execution tracking.
           </p>
         </div>
       </div>
@@ -197,7 +199,7 @@ export const ProviderAssignedWorkPage: React.FC = () => {
         <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
           {debouncedSearch || executionStatusFilter !== "ALL"
             ? "No assigned work matches the selected filters."
-            : "No active assigned work yet. Once operational support is released for a selected project, it will appear here."}
+            : "No active assigned work yet. Once operational support is released or an NGO own-funded project receives authority approval, it will appear here."}
         </div>
       ) : (
         <div className="grid gap-4">
@@ -236,18 +238,27 @@ export const ProviderAssignedWorkPage: React.FC = () => {
                       </p>
                     )}
                     <div className="flex flex-wrap gap-4 pt-1 text-xs text-slate-600">
-                      <span>
-                        Budget:{" "}
-                        <strong className="text-slate-900">
-                          {formatINR(issue.fundingSnapshot?.providerBudgetPaise)}
-                        </strong>
-                      </span>
-                      <span>
-                        Operational Released:{" "}
-                        <strong className="text-emerald-700">
-                          {formatINR(issue.fundingSnapshot?.operationalSupportPaise)}
-                        </strong>
-                      </span>
+                      {issue.fundingSnapshot?.fundingType === "NGO_OWN_FUNDING" ? (
+                        <span>
+                          Funding:{" "}
+                          <strong className="text-emerald-700">NGO Self-Funded</strong>
+                        </span>
+                      ) : (
+                        <>
+                          <span>
+                            Budget:{" "}
+                            <strong className="text-slate-900">
+                              {formatINR(issue.fundingSnapshot?.providerBudgetPaise)}
+                            </strong>
+                          </span>
+                          <span>
+                            Operational Released:{" "}
+                            <strong className="text-emerald-700">
+                              {formatINR(issue.fundingSnapshot?.operationalSupportPaise)}
+                            </strong>
+                          </span>
+                        </>
+                      )}
                       {issue.executionDetails?.activeSchedule?.scheduledStartAt && (
                         <span className="flex items-center gap-1">
                           <Calendar className="h-3.5 w-3.5 text-slate-400" />
@@ -276,6 +287,21 @@ export const ProviderAssignedWorkPage: React.FC = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {issue.fundingSnapshot?.fundingType === "NGO_OWN_FUNDING" &&
+                      !issue.executionDetails?.activeSchedule?.scheduledStartAt &&
+                      !issue.executionDetails?.actualStartedAt &&
+                      (!issue.executionDetails?.executionStatus ||
+                        issue.executionDetails.executionStatus === "UPCOMING") && (
+                        <button
+                          type="button"
+                          onClick={() => setStartDateTarget(issue)}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition-colors cursor-pointer"
+                        >
+                          <CalendarPlus className="h-3.5 w-3.5" />
+                          <span>Set Expected Start Date</span>
+                        </button>
+                      )}
+
                     <button
                       type="button"
                       onClick={() => setExecutionTarget(issue)}
@@ -324,6 +350,20 @@ export const ProviderAssignedWorkPage: React.FC = () => {
           isOpen={Boolean(completionTarget)}
           issue={completionTarget}
           onClose={() => setCompletionTarget(null)}
+          onSuccess={handleIssueUpdated}
+        />
+      )}
+
+      {startDateTarget && (
+        <ExpectedStartDateModal
+          isOpen={Boolean(startDateTarget)}
+          issueId={startDateTarget.id}
+          issueTitle={startDateTarget.title}
+          initialDate={startDateTarget.executionDetails?.expectedStartDate}
+          fundingType={
+            startDateTarget.fundingSnapshot?.fundingType ?? "NGO_OWN_FUNDING"
+          }
+          onClose={() => setStartDateTarget(null)}
           onSuccess={handleIssueUpdated}
         />
       )}
