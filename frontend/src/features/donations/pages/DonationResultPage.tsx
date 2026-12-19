@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
+import axios from "axios";
 import {
   Clock,
   Loader2,
@@ -16,12 +17,31 @@ import { getIssueById } from "../../issues/services/issueService";
 import type { DonationStatusResponse } from "../types/donationTypes";
 import { formatINRFromPaise } from "../utils/donationFormatters";
 
+const MAX_POLL_ATTEMPTS = 30;
+const POLL_INTERVAL_MS = 2000;
+const TRANSIENT_ERROR_RETRY_LIMIT = 5;
+const TRANSIENT_ERROR_RETRY_DELAY_MS = 2500;
+const DEFAULT_PROJECT_TITLE = "Supported civic project";
+
+function isCanceledRequest(err: unknown): boolean {
+  if (axios.isCancel(err)) return true;
+  if (typeof err === "object" && err !== null) {
+    const e = err as { name?: string; code?: string };
+    return (
+      e.name === "AbortError" ||
+      e.name === "CanceledError" ||
+      e.code === "ERR_CANCELED"
+    );
+  }
+  return false;
+}
+
 export const DonationResultPage: React.FC = () => {
   const { donationId } = useParams<{ donationId: string }>();
   const navigate = useNavigate();
 
   const [donation, setDonation] = useState<DonationStatusResponse | null>(null);
-  const [projectTitle, setProjectTitle] = useState<string>("Supported civic project");
+  const [projectTitle, setProjectTitle] = useState<string>(DEFAULT_PROJECT_TITLE);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [isTimedOut, setIsTimedOut] = useState<boolean>(false);
@@ -29,7 +49,16 @@ export const DonationResultPage: React.FC = () => {
 
   const pollingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollCountRef = useRef<number>(0);
-  const evaluateAndPollRef = useRef<(id: string, isManual?: boolean) => Promise<void>>(async () => {});
+  const transientErrorCountRef = useRef<number>(0);
+  const activeRunIdRef = useRef<number>(0);
+  const isMountedRef = useRef<boolean>(false);
+  const isRequestInFlightRef = useRef<boolean>(false);
+  const statusAbortControllerRef = useRef<AbortController | null>(null);
+  const issueAbortControllerRef = useRef<AbortController | null>(null);
+  const fetchedIssueTitleIdRef = useRef<string | null>(null);
+  const executePollRef = useRef<
+    (id: string, runId: number, isManual?: boolean) => Promise<void>
+  >(async () => {});
 
   // Clean sensitive Stripe query parameters from the browser address bar upon arrival
   useEffect(() => {
@@ -42,77 +71,177 @@ export const DonationResultPage: React.FC = () => {
     }
   }, []);
 
-  const evaluateAndPoll = useCallback(
-    async (id: string, isManualCheck = false) => {
+  const clearPollingTimer = useCallback(() => {
+    if (pollingTimeoutRef.current !== null) {
+      clearTimeout(pollingTimeoutRef.current);
+      pollingTimeoutRef.current = null;
+    }
+  }, []);
+
+  const abortActiveRequests = useCallback(() => {
+    if (statusAbortControllerRef.current) {
+      statusAbortControllerRef.current.abort();
+      statusAbortControllerRef.current = null;
+    }
+    if (issueAbortControllerRef.current) {
+      issueAbortControllerRef.current.abort();
+      issueAbortControllerRef.current = null;
+    }
+    isRequestInFlightRef.current = false;
+  }, []);
+
+  const fetchProjectTitleOnce = useCallback(
+    async (targetIssueId: string, runId: number) => {
+      if (!targetIssueId || fetchedIssueTitleIdRef.current === targetIssueId) {
+        return;
+      }
+
+      fetchedIssueTitleIdRef.current = targetIssueId;
+      issueAbortControllerRef.current?.abort();
+      const issueController = new AbortController();
+      issueAbortControllerRef.current = issueController;
+
+      try {
+        const issueRes = await getIssueById(targetIssueId, issueController.signal);
+        if (
+          !isMountedRef.current ||
+          activeRunIdRef.current !== runId ||
+          issueController.signal.aborted
+        ) {
+          return;
+        }
+        if (issueRes?.issue?.title) {
+          setProjectTitle(issueRes.issue.title);
+        }
+      } catch {
+        // Ignore cancellation / fallback to default project title
+      } finally {
+        if (issueAbortControllerRef.current === issueController) {
+          issueAbortControllerRef.current = null;
+        }
+      }
+    },
+    []
+  );
+
+  const executePoll = useCallback(
+    async (id: string, runId: number, isManualCheck = false) => {
+      if (!isMountedRef.current || activeRunIdRef.current !== runId) {
+        return;
+      }
+      if (isRequestInFlightRef.current) {
+        return;
+      }
+
+      clearPollingTimer();
+      isRequestInFlightRef.current = true;
+
       if (isManualCheck) {
         setIsChecking(true);
         setIsTimedOut(false);
+        setError(null);
       }
 
-      try {
-        const statusData = await getDonationStatus(id);
-        setDonation(statusData);
+      const controller = new AbortController();
+      statusAbortControllerRef.current = controller;
 
-        // Fetch project details for display
-        if (statusData.issueId) {
-          getIssueById(statusData.issueId)
-            .then((issueRes) => {
-              if (issueRes?.issue?.title) setProjectTitle(issueRes.issue.title);
-            })
-            .catch(() => {
-              // Silently fallback to default project title
-            });
+      try {
+        const statusData = await getDonationStatus(id, controller.signal);
+
+        if (statusAbortControllerRef.current === controller) {
+          statusAbortControllerRef.current = null;
+          isRequestInFlightRef.current = false;
         }
 
-        // Terminal states: navigate immediately
+        if (
+          !isMountedRef.current ||
+          activeRunIdRef.current !== runId ||
+          controller.signal.aborted
+        ) {
+          return;
+        }
+
+        transientErrorCountRef.current = 0;
+        setDonation(statusData);
+
+        // Terminal states: stop polling immediately without extra issue fetches
         if (statusData.status === "SUCCEEDED") {
-          if (pollingTimeoutRef.current) clearTimeout(pollingTimeoutRef.current);
+          issueAbortControllerRef.current?.abort();
           navigate(`/donations/${id}/success`, { replace: true });
           return;
         }
 
         if (statusData.status === "FAILED" || statusData.status === "CANCELED") {
-          if (pollingTimeoutRef.current) clearTimeout(pollingTimeoutRef.current);
+          issueAbortControllerRef.current?.abort();
           navigate(`/donations/${id}/failure`, { replace: true });
           return;
         }
 
-        // Refunded states
-        if (statusData.status === "REFUNDED" || statusData.status === "PARTIALLY_REFUNDED") {
-          if (pollingTimeoutRef.current) clearTimeout(pollingTimeoutRef.current);
+        if (
+          statusData.status === "REFUNDED" ||
+          statusData.status === "PARTIALLY_REFUNDED"
+        ) {
+          issueAbortControllerRef.current?.abort();
           setLoading(false);
           setIsChecking(false);
           return;
         }
 
-        // If PENDING or PROCESSING, continue bounded polling (up to 30 attempts, ~60 seconds)
+        // Only load project title once per issue when waiting on non-terminal verification
+        if (statusData.issueId) {
+          void fetchProjectTitleOnce(statusData.issueId, runId);
+        }
+
+        // PENDING or PROCESSING: continue bounded polling (up to 30 attempts, ~60 seconds)
         pollCountRef.current += 1;
         setLoading(false);
         setIsChecking(false);
 
-        if (pollCountRef.current >= 30) {
-          if (pollingTimeoutRef.current) clearTimeout(pollingTimeoutRef.current);
+        if (pollCountRef.current >= MAX_POLL_ATTEMPTS) {
+          clearPollingTimer();
           setIsTimedOut(true);
           return;
         }
 
         pollingTimeoutRef.current = setTimeout(() => {
-          evaluateAndPollRef.current(id);
-        }, 2000);
+          void executePollRef.current(id, runId, false);
+        }, POLL_INTERVAL_MS);
       } catch (err: unknown) {
+        if (statusAbortControllerRef.current === controller) {
+          statusAbortControllerRef.current = null;
+          isRequestInFlightRef.current = false;
+        }
+
+        if (
+          !isMountedRef.current ||
+          activeRunIdRef.current !== runId ||
+          controller.signal.aborted ||
+          isCanceledRequest(err)
+        ) {
+          return;
+        }
+
         setLoading(false);
         setIsChecking(false);
-        const errObj = err as { response?: { status?: number; data?: { message?: string } }; message?: string };
+
+        const errObj = err as {
+          response?: { status?: number; data?: { message?: string } };
+          message?: string;
+        };
+
         if (errObj.response?.status === 403) {
           setError("You are not authorized to view this donation verification.");
         } else if (errObj.response?.status === 404) {
           setError("Donation record not found.");
         } else {
-          // If in active polling, retry a couple of times before surfacing a hard error
-          if (pollCountRef.current < 5) {
+          transientErrorCountRef.current += 1;
+          if (
+            transientErrorCountRef.current < TRANSIENT_ERROR_RETRY_LIMIT &&
+            pollCountRef.current < MAX_POLL_ATTEMPTS
+          ) {
             pollingTimeoutRef.current = setTimeout(() => {
-              evaluateAndPollRef.current(id);
-            }, 2500);
+              void executePollRef.current(id, runId, false);
+            }, TRANSIENT_ERROR_RETRY_DELAY_MS);
           } else {
             setError(
               errObj.response?.data?.message ||
@@ -123,34 +252,59 @@ export const DonationResultPage: React.FC = () => {
         }
       }
     },
-    [navigate]
+    [clearPollingTimer, fetchProjectTitleOnce, navigate]
   );
 
   useEffect(() => {
-    evaluateAndPollRef.current = evaluateAndPoll;
-  }, [evaluateAndPoll]);
+    executePollRef.current = executePoll;
+  }, [executePoll]);
 
   useEffect(() => {
+    isMountedRef.current = true;
+    activeRunIdRef.current += 1;
+    const runId = activeRunIdRef.current;
+
+    clearPollingTimer();
+    abortActiveRequests();
+    pollCountRef.current = 0;
+    transientErrorCountRef.current = 0;
+    fetchedIssueTitleIdRef.current = null;
+
     if (!donationId) {
       setError("Invalid donation reference in URL.");
       setLoading(false);
-      return;
+      return () => {
+        isMountedRef.current = false;
+        activeRunIdRef.current += 1;
+        clearPollingTimer();
+        abortActiveRequests();
+      };
     }
 
-    pollCountRef.current = 0;
-    evaluateAndPoll(donationId);
+    setDonation(null);
+    setProjectTitle(DEFAULT_PROJECT_TITLE);
+    setError(null);
+    setIsTimedOut(false);
+    setIsChecking(false);
+    setLoading(true);
+
+    void executePoll(donationId, runId, false);
 
     return () => {
-      if (pollingTimeoutRef.current) {
-        clearTimeout(pollingTimeoutRef.current);
-      }
+      isMountedRef.current = false;
+      activeRunIdRef.current += 1;
+      clearPollingTimer();
+      abortActiveRequests();
     };
-  }, [donationId, evaluateAndPoll]);
+  }, [donationId, executePoll, clearPollingTimer, abortActiveRequests]);
 
   const handleManualCheck = () => {
-    if (!donationId || isChecking) return;
+    if (!donationId || isChecking || isRequestInFlightRef.current) return;
+    clearPollingTimer();
+    activeRunIdRef.current += 1;
     pollCountRef.current = 0;
-    evaluateAndPoll(donationId, true);
+    transientErrorCountRef.current = 0;
+    void executePoll(donationId, activeRunIdRef.current, true);
   };
 
   if (loading && !donation) {

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { X, User, Phone, ShieldCheck, Loader2, HeartHandshake, AlertCircle } from "lucide-react";
 import toast from "react-hot-toast";
 import { useAuthStore } from "../../../../store/authStore";
@@ -105,15 +106,15 @@ export const RegisterActivityModal: React.FC<RegisterActivityModalProps> = ({
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200"
+      className="fixed inset-0 z-[100] m-0 flex items-center justify-center overflow-y-auto bg-slate-900/60 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="register-activity-title"
     >
       <div
-        className="relative w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-slate-100 overflow-hidden"
+        className="relative my-auto w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl bg-white shadow-2xl border border-slate-100"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -264,6 +265,7 @@ export const RegisterActivityModal: React.FC<RegisterActivityModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
