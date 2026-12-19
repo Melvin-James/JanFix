@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { X, User, Phone, ShieldCheck, Loader2, HeartHandshake } from "lucide-react";
+import { X, User, Phone, ShieldCheck, Loader2, HeartHandshake, AlertCircle } from "lucide-react";
 import toast from "react-hot-toast";
 import { useAuthStore } from "../../../../store/authStore";
 import { registerCommunityActivity } from "../../services/issueService";
@@ -12,6 +12,7 @@ export interface RegisterActivityModalProps {
   issueId: string;
   issueTitle: string;
   onSuccess: (result: CommunityActivityRegistrationResult) => void;
+  onRegistrationError?: () => void;
 }
 
 export const RegisterActivityModal: React.FC<RegisterActivityModalProps> = ({
@@ -20,18 +21,21 @@ export const RegisterActivityModal: React.FC<RegisterActivityModalProps> = ({
   issueId,
   issueTitle,
   onSuccess,
+  onRegistrationError,
 }) => {
   const user = useAuthStore((state) => state.user);
   const setUser = useAuthStore((state) => state.setUser);
 
   const [phoneNumber, setPhoneNumber] = useState(user?.phoneNumber || "");
   const [fieldError, setFieldError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setPhoneNumber(user?.phoneNumber || "");
       setFieldError(null);
+      setSubmitError(null);
       setIsSubmitting(false);
     }
   }, [isOpen, user?.phoneNumber]);
@@ -43,6 +47,9 @@ export const RegisterActivityModal: React.FC<RegisterActivityModalProps> = ({
     setPhoneNumber(val);
     if (fieldError) {
       setFieldError(null);
+    }
+    if (submitError) {
+      setSubmitError(null);
     }
   };
 
@@ -64,6 +71,7 @@ export const RegisterActivityModal: React.FC<RegisterActivityModalProps> = ({
     try {
       setIsSubmitting(true);
       setFieldError(null);
+      setSubmitError(null);
 
       const response = await registerCommunityActivity(issueId, {
         phoneNumber: phoneNumber.trim(),
@@ -86,7 +94,12 @@ export const RegisterActivityModal: React.FC<RegisterActivityModalProps> = ({
         (err instanceof Error ? err.message : "Failed to register for activity");
 
       toast.error(msg);
-      setFieldError(msg);
+      if (/phone/i.test(msg)) {
+        setFieldError(msg);
+      } else {
+        setSubmitError(msg);
+      }
+      onRegistrationError?.();
     } finally {
       setIsSubmitting(false);
     }
@@ -199,6 +212,17 @@ export const RegisterActivityModal: React.FC<RegisterActivityModalProps> = ({
               </p>
             )}
           </div>
+
+          {/* API Error Banner */}
+          {submitError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50/80 p-3 text-xs text-red-800"
+            >
+              <AlertCircle className="h-4 w-4 shrink-0 text-red-600 mt-0.5" />
+              <p className="font-medium leading-relaxed">{submitError}</p>
+            </div>
+          )}
 
           {/* Profile Persistence Notice */}
           <div className="flex items-start gap-2.5 rounded-xl border border-blue-100 bg-blue-50/50 p-3 text-xs text-blue-900">

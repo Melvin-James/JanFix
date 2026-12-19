@@ -470,9 +470,15 @@ export const AwaitingCompletionTab: React.FC<AwaitingCompletionTabProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3 shrink-0">
-                      <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-bold font-mono text-indigo-800">
-                        {formatPaiseToINR(opPaise)} credited
-                      </span>
+                      {item.fundingSnapshot?.fundingType === "NGO_OWN_FUNDING" ? (
+                        <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                          NGO Self-Funded
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-bold font-mono text-indigo-800">
+                          {formatPaiseToINR(opPaise)} credited
+                        </span>
+                      )}
 
                       <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-600">
                         <span>{isExpanded ? "Hide Details" : "View Details"}</span>
@@ -559,15 +565,22 @@ export const AwaitingCompletionTab: React.FC<AwaitingCompletionTabProps> = ({
                           )}
                         </div>
                         <div>
-                          <p className="text-slate-500">Pending Final Release</p>
+                          <p className="text-slate-500">
+                            {item.fundingSnapshot?.fundingType === "NGO_OWN_FUNDING"
+                              ? "Funding Model"
+                              : "Pending Final Release"}
+                          </p>
                           <p className="mt-0.5 font-bold font-mono text-slate-900">
-                            {formatPaiseToINR(
-                              item.fundingSnapshot?.finalReleasePaise ?? 0
-                            )}{" "}
-                            ({item.fundingSnapshot?.finalReleasePercent ?? 0}%)
+                            {item.fundingSnapshot?.fundingType === "NGO_OWN_FUNDING"
+                              ? "NGO Own-Funded"
+                              : `${formatPaiseToINR(
+                                  item.fundingSnapshot?.finalReleasePaise ?? 0
+                                )} (${item.fundingSnapshot?.finalReleasePercent ?? 0}%)`}
                           </p>
                           <p className="text-[11px] text-slate-500 mt-0.5">
-                            Credited upon completion approval
+                            {item.fundingSnapshot?.fundingType === "NGO_OWN_FUNDING"
+                              ? "No internal wallet release applicable"
+                              : "Credited upon completion approval"}
                           </p>
                         </div>
                       </div>

@@ -21,7 +21,7 @@ export class CommunityChatController {
         }
 
         const issueId = req.params.issueId as string;
-        const room = await this._getChatRoomUseCase.execute(issueId, userId);
+        const room = await this._getChatRoomUseCase.execute(issueId, userId, "READ_HISTORY");
 
         sendSuccess(res, room, undefined, HttpStatusCode.OK, { room });
     });

@@ -35,12 +35,20 @@ export const ProjectWorkScheduleCard: React.FC<ProjectWorkScheduleCardProps> = (
 
     switch (execStatus) {
       case "UPCOMING":
-        return {
-          badge: "UPCOMING",
-          title: "Scheduled Work Start",
-          message: "Work is scheduled to begin on the displayed date and time.",
-          tone: "border-blue-200 bg-blue-50/70 text-blue-900",
-        };
+        return activeSchedule?.scheduledStartAt
+          ? {
+              badge: "UPCOMING",
+              title: "Scheduled Work Start",
+              message: "Work is scheduled to begin on the displayed date and time.",
+              tone: "border-blue-200 bg-blue-50/70 text-blue-900",
+            }
+          : {
+              badge: "UPCOMING",
+              title: "Execution Planned",
+              message:
+                "Authority permission approved. The provider will confirm the scheduled start date shortly.",
+              tone: "border-blue-200 bg-blue-50/70 text-blue-900",
+            };
       case "POSTPONEMENT_REQUESTED":
         return {
           badge: "POSTPONEMENT_REQUESTED",

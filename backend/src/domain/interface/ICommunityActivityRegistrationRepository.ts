@@ -1,4 +1,6 @@
 import type { CommunityActivityRegistration } from "../entities/CommunityActivityRegistration.ts";
+import type { IssueStatus } from "../enums/IssueStatus.ts";
+import type { ProposalFundingType } from "../enums/ProposalFundingType.ts";
 
 export type CommunityActivityRegistrationFailureReason =
     | "INVALID_ID"
@@ -9,6 +11,7 @@ export type CommunityActivityRegistrationFailureReason =
     | "INVALID_PARTICIPATION_MODE"
     | "INVALID_CAPACITY"
     | "USER_NOT_FOUND"
+    | "USER_NOT_ELIGIBLE"
     | "ALREADY_REGISTERED"
     | "CAPACITY_FULL"
     | "CONCURRENT_CONFLICT";
@@ -28,6 +31,9 @@ export interface RegistrationExecutionResult {
     participantCount: number;
     maxCapacity: number;
     remainingSlots: number;
+    requiresCommunityChat?: boolean;
+    issueStatus?: IssueStatus;
+    fundingType?: ProposalFundingType;
 }
 
 export interface ICommunityActivityRegistrationRepository {

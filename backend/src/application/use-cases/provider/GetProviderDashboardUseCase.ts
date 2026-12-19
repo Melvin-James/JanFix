@@ -29,6 +29,7 @@ import {
     WORK_POSTPONEMENT_WINDOW_MS,
     WORK_START_GRACE_PERIOD_MS,
     getEffectiveExecutionStatus,
+    hasValidActiveSchedule,
     resolveScheduledCompletionAt,
     resolveScheduledStartAt,
 } from "../../../shared/utils/workSchedule.ts";
@@ -136,6 +137,10 @@ export class GetProviderDashboardUseCase implements IGetProviderDashboardUseCase
             const hasOperationalSupport = Boolean(
                 issue.fundingSnapshot?.operationalSupportReleasedAt
             );
+            const hasActiveSchedule = hasValidActiveSchedule(issue.executionDetails);
+            const isExecutionActivated = isNgoOwnFunded
+                ? hasActiveSchedule
+                : hasOperationalSupport;
             const execStatus = getEffectiveExecutionStatus(issue);
 
             const scheduledStart = resolveScheduledStartAt(
@@ -159,9 +164,8 @@ export class GetProviderDashboardUseCase implements IGetProviderDashboardUseCase
                 issue.executionDetails?.activePostponementRequest?.status === "PENDING";
 
             const canStartWork = Boolean(
-                !isNgoOwnFunded &&
-                    issue.status === IssueStatus.PLANNED &&
-                    hasOperationalSupport &&
+                issue.status === IssueStatus.PLANNED &&
+                    isExecutionActivated &&
                     !hasActualStarted &&
                     (execStatus === ExecutionStatus.UPCOMING ||
                         execStatus === ExecutionStatus.RESCHEDULED ||
@@ -171,9 +175,8 @@ export class GetProviderDashboardUseCase implements IGetProviderDashboardUseCase
             );
 
             const canRequestPostponement = Boolean(
-                !isNgoOwnFunded &&
-                    issue.status === IssueStatus.PLANNED &&
-                    hasOperationalSupport &&
+                issue.status === IssueStatus.PLANNED &&
+                    isExecutionActivated &&
                     !isPostponementPending &&
                     (execStatus === ExecutionStatus.UPCOMING ||
                         execStatus === ExecutionStatus.RESCHEDULED) &&
@@ -183,8 +186,8 @@ export class GetProviderDashboardUseCase implements IGetProviderDashboardUseCase
             );
 
             const canReschedule = Boolean(
-                !isNgoOwnFunded &&
-                    issue.status === IssueStatus.PLANNED &&
+                issue.status === IssueStatus.PLANNED &&
+                    (isNgoOwnFunded || hasOperationalSupport) &&
                     execStatus === ExecutionStatus.POSTPONED
             );
 
@@ -198,9 +201,17 @@ export class GetProviderDashboardUseCase implements IGetProviderDashboardUseCase
             );
 
             const canSubmitExpectedStartDate = Boolean(
-                !isNgoOwnFunded &&
+                (!isNgoOwnFunded &&
                     issue.status === IssueStatus.GOAL_REACHED &&
-                    !issue.executionDetails?.expectedStartDate
+                    !issue.executionDetails?.expectedStartDate) ||
+                    (isNgoOwnFunded &&
+                        issue.status === IssueStatus.PLANNED &&
+                        !hasActiveSchedule &&
+                        !hasActualStarted &&
+                        execStatus !== ExecutionStatus.POSTPONED &&
+                        execStatus !== ExecutionStatus.POSTPONEMENT_REQUESTED &&
+                        execStatus !== ExecutionStatus.DELAYED &&
+                        !completionStatus)
             );
 
             const canManageNoc = Boolean(
@@ -210,9 +221,8 @@ export class GetProviderDashboardUseCase implements IGetProviderDashboardUseCase
             );
 
             const hasOverdueStart = Boolean(
-                !isNgoOwnFunded &&
-                    issue.status === IssueStatus.PLANNED &&
-                    hasOperationalSupport &&
+                issue.status === IssueStatus.PLANNED &&
+                    isExecutionActivated &&
                     !hasActualStarted &&
                     !isPostponementPending &&
                     (execStatus === ExecutionStatus.UPCOMING ||
@@ -243,22 +253,20 @@ export class GetProviderDashboardUseCase implements IGetProviderDashboardUseCase
                     nextActionLabel = "NOC Awaiting Admin Approval";
                     linkTo = "/provider/noc-management?nocStatus=SUBMITTED";
                 }
-            } else if (isNgoOwnFunded && issue.status === IssueStatus.PLANNED) {
-                if (completionStatus === "PENDING") {
-                    workBucket = "AWAITING_COMPLETION_REVIEW";
-                    nextActionLabel = "Awaiting Admin Completion Review";
-                    linkTo = `/provider/issues/${issue.id}`;
-                } else if (completionStatus === "REJECTED") {
-                    workBucket = "ACTION_REQUIRED";
-                    priorityRank = 4;
-                    priorityActionType = "COMPLETION_PROOF_UPDATE";
-                    nextActionLabel = "Update Completion Proof";
-                    linkTo = `/provider/issues/${issue.id}`;
-                } else {
-                    workBucket = "NGO_OWN_FUNDED_PLANNED";
-                    nextActionLabel = "NGO Own-Funded Planned";
-                    linkTo = `/provider/issues/${issue.id}`;
-                }
+            } else if (
+                isNgoOwnFunded &&
+                issue.status === IssueStatus.PLANNED &&
+                !hasActiveSchedule &&
+                !hasActualStarted &&
+                execStatus !== ExecutionStatus.POSTPONED &&
+                execStatus !== ExecutionStatus.POSTPONEMENT_REQUESTED &&
+                execStatus !== ExecutionStatus.DELAYED &&
+                completionStatus !== "PENDING" &&
+                completionStatus !== "REJECTED"
+            ) {
+                workBucket = "NGO_OWN_FUNDED_PLANNED";
+                nextActionLabel = "Set Expected Start Date";
+                linkTo = `/provider/issues/${issue.id}`;
             } else if (issue.status === IssueStatus.FUNDRAISING) {
                 workBucket = "FUNDRAISING";
                 nextActionLabel = "Fundraising in Progress";

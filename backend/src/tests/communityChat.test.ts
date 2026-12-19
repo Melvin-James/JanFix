@@ -12,6 +12,7 @@ import app from "../app.ts";
 import { initSocketServer } from "../infrastructure/socket/socketServer.ts";
 import JwtService from "../infrastructure/services/JwtService.ts";
 import { IssueStatus } from "../domain/enums/IssueStatus.ts";
+import { ExecutionStatus } from "../domain/enums/ExecutionStatus.ts";
 import { IssueVisibility } from "../domain/enums/IssueVisibility.ts";
 import { ProviderType } from "../domain/enums/ProviderType.ts";
 import { ProposalStatus } from "../domain/enums/ProposalStatus.ts";
@@ -32,22 +33,28 @@ import { CommunityChatMessageModel } from "../infrastructure/models/CommunityCha
 import { UserRepository } from "../infrastructure/repositories/UserRepository.ts";
 import { IssueRepository } from "../infrastructure/repositories/IssueRepository.ts";
 import { ProposalRepository } from "../infrastructure/repositories/ProposalRepository.ts";
+import { ProviderWalletRepository } from "../infrastructure/repositories/ProviderWalletRepository.ts";
 import { CommunityActivityRegistrationRepository } from "../infrastructure/repositories/CommunityActivityRegistrationRepository.ts";
 import { CommunityChatRoomRepository } from "../infrastructure/repositories/CommunityChatRoomRepository.ts";
 import { CommunityChatMessageRepository } from "../infrastructure/repositories/CommunityChatMessageRepository.ts";
+import { ProviderWalletTransactionModel } from "../infrastructure/models/ProviderWalletTransactionModel.ts";
+import { NotificationOutboxModel } from "../infrastructure/models/NotificationOutboxModel.ts";
+import { NotificationModel } from "../infrastructure/models/NotificationModel.ts";
 
 import { AuthorizeCommunityChatAccessUseCase } from "../application/use-cases/chat/AuthorizeCommunityChatAccessUseCase.ts";
 import { GetCommunityChatRoomUseCase } from "../application/use-cases/chat/GetCommunityChatRoomUseCase.ts";
 import { GetCommunityChatMessagesUseCase } from "../application/use-cases/chat/GetCommunityChatMessagesUseCase.ts";
 import { SendCommunityChatMessageUseCase } from "../application/use-cases/chat/SendCommunityChatMessageUseCase.ts";
 import { ArchiveCommunityChatUseCase } from "../application/use-cases/chat/ArchiveCommunityChatUseCase.ts";
+import { ReviewIssueCompletionUseCase } from "../application/use-cases/issue/ReviewIssueCompletionUseCase.ts";
+import { NotificationRepository } from "../infrastructure/repositories/NotificationRepository.ts";
 import ApiError from "../shared/utils/apiError.ts";
+import { resolveSafeTestMongoUri } from "./helpers/janFixFundsTestHelper.ts";
 
 async function runCommunityChatTests() {
     console.log("=== JanFix Community Live Chat Integration & Socket.IO Test Suite ===");
 
-    const mongoUri = process.env.MONGO_URI;
-    assert(mongoUri, "MONGO_URI must be provided in .env");
+    const mongoUri = resolveSafeTestMongoUri();
 
     await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });
     await Promise.all([
@@ -372,6 +379,224 @@ async function runCommunityChatTests() {
         client2.disconnect();
         console.log("  ✓ Socket.IO auth, broadcast, archival, and post-completion rejection passed");
 
+        // 4. NGO_OWN_FUNDING lifecycle: PLANNED -> WORK_STARTED reconnect -> RESOLVED read-only history & room archival
+        console.log("\n[Test 4] NGO_OWN_FUNDING chat across PLANNED, WORK_STARTED reconnect, unregistered block, and RESOLVED read-only");
+        const adminChatId = new Types.ObjectId();
+        await UserModel.create({
+            _id: adminChatId,
+            fullName: "Chat Admin",
+            email: `chat_admin_${Date.now()}@test.org`,
+            password: "hashedpassword",
+            authProvider: AuthProvider.LOCAL,
+            accountStatus: AccountStatus.ACTIVE,
+            activeMode: "USER",
+            isVerified: true,
+            roles: [Role.ADMIN],
+        });
+        createdUserIds.push(adminChatId);
+
+        const ngoIssueId = new Types.ObjectId();
+        const ngoPropId = new Types.ObjectId();
+        await ProposalModel.create({
+            _id: ngoPropId,
+            issueId: ngoIssueId,
+            providerId: ngoId,
+            providerType: ProviderType.NGO,
+            status: ProposalStatus.SELECTED,
+            fundingType: ProposalFundingType.NGO_OWN_FUNDING,
+            issueSnapshot: { title: "NGO Community Chat Drive", description: "Self-funded chat test" },
+            estimatedTeamSize: 4,
+            estimatedDurationHours: 4,
+            budgetItems: [],
+            totalBudgetPaise: 0,
+            executionRoadmap: [
+                { heading: "Step 1", description: "Execute", startTime: "09:00", endTime: "12:00", order: 0 },
+            ],
+            ngoDetails: {
+                requiresFunding: false,
+                participationMode: NgoParticipationMode.OPEN_COMMUNITY,
+                expectedParticipants: 10,
+                requiresCommunityChat: true,
+            },
+            submittedAt: new Date(),
+        });
+        createdProposalIds.push(ngoPropId);
+
+        await IssueModel.create({
+            _id: ngoIssueId,
+            createdBy: user1Id,
+            title: "NGO Community Chat Drive",
+            description: "Own-funded live chat lifecycle test",
+            category: category._id,
+            visibility: IssueVisibility.PUBLIC,
+            location: {
+                address: "Central Park",
+                coordinates: { latitude: 12.9716, longitude: 77.5946 },
+            },
+            status: IssueStatus.PLANNED,
+            selectedProposalId: ngoPropId,
+            fundingSnapshot: {
+                fundingType: ProposalFundingType.NGO_OWN_FUNDING,
+                providerBudgetPaise: 0,
+                platformFeeRatePercent: 5,
+                platformFeePaise: 0,
+                fundingTargetPaise: 0,
+                amountRaisedPaise: 0,
+                selectedProposalId: ngoPropId,
+                selectedAt: new Date(),
+            },
+            executionDetails: {
+                plannedAt: new Date(),
+                executionStatus: ExecutionStatus.UPCOMING,
+            },
+            isCommunityIssue: true,
+            communityParticipantCount: 1,
+        });
+        createdIssueIds.push(ngoIssueId);
+
+        await CommunityActivityRegistrationModel.create({
+            issueId: ngoIssueId,
+            userId: user1Id,
+            registeredAt: new Date(),
+        });
+
+        // 4a. Registered user joins & chats while PLANNED; unregistered user rejected
+        const ngoClient1 = ioClient(baseUrl, {
+            transports: ["websocket"],
+            extraHeaders: { cookie: `accessToken=${token1}` },
+        });
+        const unregToken = jwtService.generateAccessToken(unregisteredUserId.toString(), [Role.USER], "USER");
+        const unregClient = ioClient(baseUrl, {
+            transports: ["websocket"],
+            extraHeaders: { cookie: `accessToken=${unregToken}` },
+        });
+        await Promise.all([
+            new Promise<void>((res) => ngoClient1.on("connect", res)),
+            new Promise<void>((res) => unregClient.on("connect", res)),
+        ]);
+
+        const ngoJoinPlanned = await new Promise<{ ok: boolean }>((res) =>
+            ngoClient1.emit("activity:join", { issueId: ngoIssueId.toString() }, res)
+        );
+        assert.equal(ngoJoinPlanned.ok, true, "Registered user must join chat in PLANNED");
+
+        const unregJoinPlanned = await new Promise<{ ok: boolean }>((res) =>
+            unregClient.emit("activity:join", { issueId: ngoIssueId.toString() }, res)
+        );
+        assert.equal(unregJoinPlanned.ok, false, "Unregistered user must be blocked from PLANNED chat");
+
+        const plannedMsgAck = await new Promise<{ ok: boolean }>((res) =>
+            ngoClient1.emit(
+                "message:send",
+                { issueId: ngoIssueId.toString(), message: "Planned coordination msg", clientMessageId: "ngo-planned-1" },
+                res
+            )
+        );
+        assert.equal(plannedMsgAck.ok, true);
+        ngoClient1.disconnect();
+
+        // 4b. WORK_STARTED -> previously registered participant reconnects without new registration and keeps chatting
+        const workStartedAt = new Date();
+        await IssueModel.updateOne(
+            { _id: ngoIssueId },
+            {
+                $set: {
+                    "executionDetails.executionStatus": ExecutionStatus.ONGOING,
+                    "executionDetails.actualStartedAt": workStartedAt,
+                    "executionDetails.actualStartedBy": ngoId,
+                },
+            }
+        );
+
+        const ngoClientReconnect = ioClient(baseUrl, {
+            transports: ["websocket"],
+            extraHeaders: { cookie: `accessToken=${token1}` },
+        });
+        await new Promise<void>((res) => ngoClientReconnect.on("connect", res));
+        const rejoinAfterWorkStarted = await new Promise<{ ok: boolean }>((res) =>
+            ngoClientReconnect.emit("activity:join", { issueId: ngoIssueId.toString() }, res)
+        );
+        assert.equal(rejoinAfterWorkStarted.ok, true, "Registered user must reconnect after WORK_STARTED without re-registering");
+
+        const ongoingMsgAck = await new Promise<{ ok: boolean }>((res) =>
+            ngoClientReconnect.emit(
+                "message:send",
+                { issueId: ngoIssueId.toString(), message: "Ongoing work update", clientMessageId: "ngo-ongoing-1" },
+                res
+            )
+        );
+        assert.equal(ongoingMsgAck.ok, true);
+
+        const unregOngoingJoin = await new Promise<{ ok: boolean }>((res) =>
+            unregClient.emit("activity:join", { issueId: ngoIssueId.toString() }, res)
+        );
+        assert.equal(unregOngoingJoin.ok, false);
+
+        // 4c. Completion approval -> RESOLVED archives chat room; history accessible, new joins & messages rejected
+        await IssueModel.updateOne(
+            { _id: ngoIssueId },
+            {
+                $set: {
+                    "executionDetails.completionStatus": "PENDING",
+                    "executionDetails.completionSubmittedAt": new Date(),
+                    "executionDetails.completionDescription": "Done",
+                    "executionDetails.completionProofs": [
+                        {
+                            key: "issues/ngo-chat-done.jpg",
+                            originalName: "done.jpg",
+                            mimeType: "image/jpeg",
+                            size: 1000,
+                            url: "https://example.com/done.jpg",
+                        },
+                    ],
+                },
+            }
+        );
+        const reviewCompletionUseCase = new ReviewIssueCompletionUseCase(
+            issueRepo,
+            proposalRepo,
+            new ProviderWalletRepository(),
+            new NotificationRepository(),
+            userRepo
+        );
+        const resolvedNgoIssue = await reviewCompletionUseCase.execute({
+            issueId: ngoIssueId.toString(),
+            adminUserId: adminChatId.toString(),
+            decision: "APPROVE",
+        });
+        assert.equal(resolvedNgoIssue.status, IssueStatus.RESOLVED);
+
+        const archivedRoomDoc = await CommunityChatRoomModel.findOne({ issueId: ngoIssueId }).lean();
+        assert.equal(archivedRoomDoc?.status, "ARCHIVED", "Completion approval must archive community chat room");
+
+        // History read via use case + REST works for registered user, rejected for unregistered
+        const resolvedRoomRead = await getRoomUseCase.execute(ngoIssueId.toString(), user1Id.toString(), "READ_HISTORY");
+        assert.equal(resolvedRoomRead.roomStatus, "ARCHIVED");
+        const resolvedHistory = await getMessagesUseCase.execute(ngoIssueId.toString(), user1Id.toString(), {});
+        assert.equal(resolvedHistory.messages.length, 2, "Previous chat messages must remain readable after RESOLVED");
+        await assert.rejects(
+            () => getMessagesUseCase.execute(ngoIssueId.toString(), unregisteredUserId.toString(), {}),
+            (err: unknown) => err instanceof ApiError && err.statusCode === 403
+        );
+
+        // Sending & joining rejected on RESOLVED
+        const blockedAfterResolvedSend = await new Promise<{ ok: boolean }>((res) =>
+            ngoClientReconnect.emit(
+                "message:send",
+                { issueId: ngoIssueId.toString(), message: "Should fail", clientMessageId: "ngo-resolved-fail" },
+                res
+            )
+        );
+        assert.equal(blockedAfterResolvedSend.ok, false);
+        const blockedAfterResolvedJoin = await new Promise<{ ok: boolean }>((res) =>
+            ngoClientReconnect.emit("activity:join", { issueId: ngoIssueId.toString() }, res)
+        );
+        assert.equal(blockedAfterResolvedJoin.ok, false);
+
+        ngoClientReconnect.disconnect();
+        unregClient.disconnect();
+        console.log("  ✓ NGO_OWN_FUNDING chat PLANNED -> WORK_STARTED reconnect -> RESOLVED read-only history verified");
+
         console.log("\n=======================================================");
         console.log(">>> ALL COMMUNITY LIVE CHAT TESTS PASSED! <<<");
         console.log("=======================================================\n");
@@ -381,6 +606,9 @@ async function runCommunityChatTests() {
         await CommunityChatMessageModel.deleteMany({ issueId: { $in: createdIssueIds } });
         await CommunityChatRoomModel.deleteMany({ issueId: { $in: createdIssueIds } });
         await CommunityActivityRegistrationModel.deleteMany({ issueId: { $in: createdIssueIds } });
+        await ProviderWalletTransactionModel.deleteMany({ issueId: { $in: createdIssueIds } });
+        await NotificationOutboxModel.deleteMany({ issueId: { $in: createdIssueIds } });
+        await NotificationModel.deleteMany({ issueId: { $in: createdIssueIds } });
         if (createdProposalIds.length > 0) {
             await ProposalModel.deleteMany({ _id: { $in: createdProposalIds } });
         }

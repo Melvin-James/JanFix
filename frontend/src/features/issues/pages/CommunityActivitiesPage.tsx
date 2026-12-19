@@ -152,10 +152,13 @@ export const CommunityActivitiesPage: React.FC = () => {
 
   const statusOptions = [
     { label: "All Statuses", value: "" },
+    { label: "Permission Pending", value: "PERMISSION_PENDING" },
     { label: "Fundraising", value: "FUNDRAISING" },
+    { label: "Goal Reached", value: "GOAL_REACHED" },
     { label: "Planned", value: "PLANNED" },
     { label: "Ongoing", value: "ONGOING" },
     { label: "Completed", value: "COMPLETED" },
+    { label: "Resolved", value: "RESOLVED" },
   ];
 
   return (

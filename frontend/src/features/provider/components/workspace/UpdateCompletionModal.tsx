@@ -142,9 +142,10 @@ export const UpdateCompletionModal: React.FC<UpdateCompletionModalProps> = ({
         >
           <p className="text-xs text-slate-600 leading-relaxed">
             Submit completion proof and final remarks for{" "}
-            <strong className="text-slate-900">{issue.title}</strong>. Admin
-            approval will mark the issue RESOLVED and credit your final completion
-            release.
+            <strong className="text-slate-900">{issue.title}</strong>.{" "}
+            {issue.fundingSnapshot?.fundingType === "COMMUNITY_FUNDING"
+              ? "Admin approval will mark the issue RESOLVED and credit your final completion release."
+              : "Admin approval will mark the issue RESOLVED."}
           </p>
 
           {exec?.completionStatus === "REJECTED" && exec.completionRejectionReason && (

@@ -9,6 +9,8 @@ import { ProposalRepository } from "../repositories/ProposalRepository.ts";
 import { CommunityActivityRegistrationRepository } from "../repositories/CommunityActivityRegistrationRepository.ts";
 import { CommunityChatRoomRepository } from "../repositories/CommunityChatRoomRepository.ts";
 import { CommunityChatMessageRepository } from "../repositories/CommunityChatMessageRepository.ts";
+import { PrivateIssueMemberRepository } from "../repositories/PrivateIssueMemberRepository.ts";
+import { PrivateIssueAccessPolicy } from "../../application/services/PrivateIssueAccessPolicy.ts";
 import { AuthorizeCommunityChatAccessUseCase } from "../../application/use-cases/chat/AuthorizeCommunityChatAccessUseCase.ts";
 import { GetCommunityChatRoomUseCase } from "../../application/use-cases/chat/GetCommunityChatRoomUseCase.ts";
 import { SendCommunityChatMessageUseCase } from "../../application/use-cases/chat/SendCommunityChatMessageUseCase.ts";
@@ -50,13 +52,16 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     const registrationRepository = new CommunityActivityRegistrationRepository();
     const chatRoomRepository = new CommunityChatRoomRepository();
     const chatMessageRepository = new CommunityChatMessageRepository();
+    const privateIssueMemberRepository = new PrivateIssueMemberRepository();
+    const privateAccessPolicy = new PrivateIssueAccessPolicy(privateIssueMemberRepository);
 
     const authorizeChat = new AuthorizeCommunityChatAccessUseCase(
         userRepository,
         issueRepository,
         proposalRepository,
         registrationRepository,
-        chatRoomRepository
+        chatRoomRepository,
+        privateAccessPolicy
     );
 
     const getChatRoomUseCase = new GetCommunityChatRoomUseCase(
@@ -106,13 +111,25 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
                 callback?: (res: { ok: boolean; room?: unknown; error?: string }) => void
             ) => {
                 try {
+                    if (authUser.activeMode !== "USER") {
+                        callback?.({
+                            ok: false,
+                            error: "Please switch to Citizen mode to access community chat",
+                        });
+                        return;
+                    }
+
                     const issueId = payload?.issueId;
                     if (!issueId) {
                         callback?.({ ok: false, error: "Activity identifier is required" });
                         return;
                     }
 
-                    const room = await getChatRoomUseCase.execute(issueId, authUser.userId);
+                    const room = await getChatRoomUseCase.execute(
+                        issueId,
+                        authUser.userId,
+                        "JOIN_ROOM"
+                    );
                     await socket.join(`activity:${issueId}`);
                     callback?.({ ok: true, room });
                 } catch (err: unknown) {
@@ -142,6 +159,17 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
             ) => {
                 const clientMessageId = payload?.clientMessageId || "";
                 try {
+                    if (authUser.activeMode !== "USER") {
+                        const errPayload = {
+                            code: "403",
+                            message: "Please switch to Citizen mode to access community chat",
+                            clientMessageId,
+                        };
+                        socket.emit("message:error", errPayload);
+                        callback?.({ ok: false, error: errPayload });
+                        return;
+                    }
+
                     const issueId = payload?.issueId || "";
                     const message = payload?.message || "";
 

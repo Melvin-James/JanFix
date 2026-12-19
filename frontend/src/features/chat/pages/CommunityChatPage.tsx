@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, Link } from "react-router-dom";
 import {
   ArrowLeft,
+  Archive,
   Users,
   ShieldCheck,
   Wifi,
@@ -59,7 +60,6 @@ function ConnectionBadge({ status }: { status: SocketConnectionStatus }) {
 
 export const CommunityChatPage: React.FC = () => {
   const { issueId } = useParams<{ issueId: string }>();
-  const navigate = useNavigate();
   const user = useAuthStore((state) => state.user);
 
   const [room, setRoom] = useState<CommunityChatRoom | null>(null);
@@ -111,14 +111,10 @@ export const CommunityChatPage: React.FC = () => {
         (err as { response?: { data?: { message?: string } } })?.response?.data
           ?.message || "Unable to access this community activity chat.";
       setError(msg);
-      if (msg.toLowerCase().includes("completed") || msg.toLowerCase().includes("closed")) {
-        toast.error(msg);
-        navigate(`/issues/${issueId}`, { replace: true });
-      }
     } finally {
       setLoading(false);
     }
-  }, [issueId, navigate]);
+  }, [issueId]);
 
   useEffect(() => {
     loadInitialChat();
@@ -149,9 +145,11 @@ export const CommunityChatPage: React.FC = () => {
     }
   }, [issueId, mergeMessages]);
 
+  const isArchived = room?.roomStatus === "ARCHIVED";
+
   const { connectionStatus, sendMessage } = useCommunityChatSocket({
     issueId,
-    enabled: Boolean(room && !error),
+    enabled: Boolean(room && !isArchived && !error),
     onNewMessage: useCallback(
       (msg: CommunityChatMessage) => {
         mergeMessages([msg], false);
@@ -230,7 +228,14 @@ export const CommunityChatPage: React.FC = () => {
                     {room.issueTitle}
                   </h1>
                   <div className="flex items-center gap-2 mt-0.5">
-                    <ConnectionBadge status={connectionStatus} />
+                    {isArchived ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                        <Archive className="h-3 w-3" />
+                        <span>Archived • Read-only</span>
+                      </span>
+                    ) : (
+                      <ConnectionBadge status={connectionStatus} />
+                    )}
                     <span className="text-[11px] text-slate-500 hidden sm:inline">
                       • {room.participantCount} registered participants
                     </span>
@@ -248,6 +253,15 @@ export const CommunityChatPage: React.FC = () => {
               </button>
             </div>
 
+            {isArchived && (
+              <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50/80 px-4 py-2.5 text-xs text-amber-900 shrink-0">
+                <Archive className="h-4 w-4 text-amber-600 shrink-0" />
+                <span>
+                  This community activity has concluded. Chat history remains visible in read-only mode, and new messages are disabled.
+                </span>
+              </div>
+            )}
+
             {/* Message History */}
             <ChatMessageList
               messages={messages}
@@ -259,7 +273,8 @@ export const CommunityChatPage: React.FC = () => {
 
             {/* Message Composer */}
             <ChatInput
-              disabled={connectionStatus !== "connected" || room.roomStatus !== "ACTIVE"}
+              disabled={isArchived || connectionStatus !== "connected" || room.roomStatus !== "ACTIVE"}
+              archived={isArchived}
               onSend={handleSendMessage}
             />
           </div>
@@ -289,8 +304,12 @@ export const CommunityChatPage: React.FC = () => {
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-slate-500">Room Status</span>
-                  <span className="font-semibold text-emerald-700">
-                    {room.roomStatus}
+                  <span
+                    className={`font-semibold ${
+                      isArchived ? "text-slate-600" : "text-emerald-700"
+                    }`}
+                  >
+                    {isArchived ? "ARCHIVED (Read-only)" : room.roomStatus}
                   </span>
                 </div>
               </div>

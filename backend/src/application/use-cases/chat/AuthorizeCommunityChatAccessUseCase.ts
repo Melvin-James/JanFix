@@ -6,6 +6,7 @@ import type { ICommunityChatRoomRepository } from "../../../domain/interface/ICo
 import type { Issue } from "../../../domain/entities/Issue.ts";
 import type { User } from "../../../domain/entities/User.ts";
 import type { CommunityChatRoom } from "../../../domain/entities/CommunityChatRoom.ts";
+import type { PrivateIssueAccessPolicy } from "../../services/PrivateIssueAccessPolicy.ts";
 import { AccountStatus } from "../../../domain/enums/AccountStatus.ts";
 import { IssueStatus } from "../../../domain/enums/IssueStatus.ts";
 import { Role } from "../../../domain/enums/Role.ts";
@@ -21,10 +22,16 @@ export interface AuthorizedChatContext {
     room?: CommunityChatRoom | null;
 }
 
-const PERMITTED_CHAT_STATUSES: IssueStatus[] = [
+const LIVE_CHAT_STATUSES: IssueStatus[] = [
     IssueStatus.FUNDRAISING,
+    IssueStatus.GOAL_REACHED,
     IssueStatus.PLANNED,
     IssueStatus.ONGOING,
+];
+
+const HISTORY_ONLY_CHAT_STATUSES: IssueStatus[] = [
+    IssueStatus.COMPLETED,
+    IssueStatus.RESOLVED,
 ];
 
 export class AuthorizeCommunityChatAccessUseCase {
@@ -33,13 +40,14 @@ export class AuthorizeCommunityChatAccessUseCase {
         private readonly _issueRepository: IIssueRepository,
         private readonly _proposalRepository: IProposalRepository,
         private readonly _registrationRepository: ICommunityActivityRegistrationRepository,
-        private readonly _chatRoomRepository: ICommunityChatRoomRepository
+        private readonly _chatRoomRepository: ICommunityChatRoomRepository,
+        private readonly _privateAccessPolicy?: PrivateIssueAccessPolicy
     ) {}
 
     async execute(
         issueId: string,
         userId: string,
-        _operation: ChatAccessOperation
+        operation: ChatAccessOperation
     ): Promise<AuthorizedChatContext> {
         if (!userId) {
             throw new ApiError(HttpStatusCode.UNAUTHORIZED, "Authentication required to access community chat");
@@ -58,13 +66,17 @@ export class AuthorizeCommunityChatAccessUseCase {
             throw new ApiError(HttpStatusCode.FORBIDDEN, "Your account has been blocked");
         }
 
-        if (user.roles?.includes(Role.ADMIN)) {
+        if (user.roles?.includes(Role.ADMIN) || !user.roles?.includes(Role.USER)) {
             throw new ApiError(HttpStatusCode.FORBIDDEN, AppMessages.ERROR.FORBIDDEN);
         }
 
         const issue = await this._issueRepository.findById(issueId);
         if (!issue) {
             throw new ApiError(HttpStatusCode.NOT_FOUND, "Community activity not found");
+        }
+
+        if (this._privateAccessPolicy) {
+            await this._privateAccessPolicy.assertCanViewIssue(issue, userId);
         }
 
         if (!issue.isCommunityIssue) {
@@ -80,19 +92,41 @@ export class AuthorizeCommunityChatAccessUseCase {
             throw new ApiError(HttpStatusCode.FORBIDDEN, "Community chat is not enabled for this activity");
         }
 
-        if (!PERMITTED_CHAT_STATUSES.includes(issue.status)) {
-            if (issue.status === IssueStatus.COMPLETED) {
-                throw new ApiError(HttpStatusCode.FORBIDDEN, "This community activity has been completed and its chat is closed");
-            }
-            throw new ApiError(HttpStatusCode.FORBIDDEN, "Community chat is not available for this activity status");
-        }
-
         const isRegistered = await this._registrationRepository.isUserRegistered(issueId, userId);
         if (!isRegistered) {
             throw new ApiError(
                 HttpStatusCode.FORBIDDEN,
                 "Only registered participants can access this community activity chat"
             );
+        }
+
+        const isLiveStatus = LIVE_CHAT_STATUSES.includes(issue.status);
+        const isHistoryOnlyStatus = HISTORY_ONLY_CHAT_STATUSES.includes(issue.status);
+
+        if (operation === "READ_HISTORY") {
+            if (!isLiveStatus && !isHistoryOnlyStatus) {
+                throw new ApiError(
+                    HttpStatusCode.FORBIDDEN,
+                    "Community chat is not available for this activity status"
+                );
+            }
+            const room = await this._chatRoomRepository.findByIssueId(issueId);
+            return {
+                user,
+                issue,
+                room,
+            };
+        }
+
+        if (isHistoryOnlyStatus) {
+            throw new ApiError(
+                HttpStatusCode.FORBIDDEN,
+                "This community activity has been completed and its chat is closed"
+            );
+        }
+
+        if (!isLiveStatus) {
+            throw new ApiError(HttpStatusCode.FORBIDDEN, "Community chat is not available for this activity status");
         }
 
         const room = await this._chatRoomRepository.findByIssueId(issueId);

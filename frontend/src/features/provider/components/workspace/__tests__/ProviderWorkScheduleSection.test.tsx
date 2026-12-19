@@ -15,6 +15,7 @@ vi.mock("react-hot-toast", () => ({
 
 vi.mock("../../../services/providerExecutionService", () => ({
   providerExecutionService: {
+    submitExpectedStartDate: vi.fn(),
     requestPostponement: vi.fn(),
     rescheduleWork: vi.fn(),
     startWork: vi.fn(),
@@ -426,5 +427,113 @@ describe("ProviderWorkScheduleSection", () => {
         }
       );
     });
+  });
+
+  it("allows NGO_OWN_FUNDING provider in PLANNED without active schedule to set expected start date and submits completion without wallet credit copy", async () => {
+    const user = userEvent.setup();
+    const onIssueUpdated = vi.fn();
+
+    const ngoUnscheduledIssue = makeBaseIssue({
+      fundingSnapshot: {
+        fundingType: "NGO_OWN_FUNDING",
+        providerBudgetPaise: 0,
+        providerBudgetRupees: 0,
+        platformFeeRatePercent: 5,
+        platformFeePaise: 0,
+        platformFeeRupees: 0,
+        fundingTargetPaise: 0,
+        fundingTargetRupees: 0,
+        amountRaisedPaise: 0,
+        amountRaisedRupees: 0,
+        selectedProposalId: "prop-1",
+        selectedAt: "2026-12-01T10:00:00.000Z",
+      },
+      executionDetails: {
+        plannedAt: "2026-12-05T10:00:00.000Z",
+        executionStatus: "UPCOMING",
+      },
+    });
+
+    const futureDateStr = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+    const ngoScheduledIssue = makeBaseIssue({
+      ...ngoUnscheduledIssue,
+      executionDetails: {
+        ...ngoUnscheduledIssue.executionDetails,
+        expectedStartDate: futureDateStr,
+        activeSchedule: {
+          version: 1,
+          scheduledStartAt: `${futureDateStr}T03:30:00.000Z`,
+          scheduledCompletionAt: `${futureDateStr}T07:30:00.000Z`,
+          scheduledDate: futureDateStr,
+          dateKey: futureDateStr,
+          timeOfDay: "09:00",
+          completionTimeOfDay: "13:00",
+          timezone: "Asia/Kolkata",
+          executionRoadmap: [
+            {
+              heading: "NGO Clean",
+              description: "Cleanup site",
+              startTime: "09:00",
+              endTime: "13:00",
+              order: 0,
+            },
+          ],
+          source: "ORIGINAL_PROPOSAL",
+          setAt: "2026-12-06T10:00:00.000Z",
+        },
+      },
+    });
+
+    mockedService.submitExpectedStartDate.mockResolvedValueOnce(ngoScheduledIssue);
+
+    const { rerender } = render(
+      <ProviderWorkScheduleSection
+        issue={ngoUnscheduledIssue}
+        onIssueUpdated={onIssueUpdated}
+      />
+    );
+
+    const setDateBtn = screen.getByRole("button", { name: /Set Expected Start Date/i });
+    await user.click(setDateBtn);
+
+    const dialog = screen.getByRole("dialog");
+    const dateInput = within(dialog).getByLabelText(/Expected Start Date/i);
+    await user.type(dateInput, futureDateStr);
+    await user.click(within(dialog).getByRole("button", { name: /Submit Date/i }));
+
+    await waitFor(() => {
+      expect(mockedService.submitExpectedStartDate).toHaveBeenCalledWith(
+        "issue-100",
+        futureDateStr
+      );
+      expect(onIssueUpdated).toHaveBeenCalledWith(ngoScheduledIssue);
+    });
+
+    // Ongoing past completion for NGO -> completion modal does not mention wallet final completion release
+    const pastNgoOngoing = makeBaseIssue({
+      ...ngoUnscheduledIssue,
+      executionDetails: {
+        executionStatus: "ONGOING",
+        actualStartedAt: "2020-01-10T04:00:00.000Z",
+        activeSchedule: {
+          ...ngoScheduledIssue.executionDetails!.activeSchedule!,
+          scheduledDate: "2020-01-10",
+          dateKey: "2020-01-10",
+          scheduledStartAt: "2020-01-10T03:30:00.000Z",
+          scheduledCompletionAt: "2020-01-10T11:30:00.000Z",
+        },
+      },
+    });
+    rerender(
+      <ProviderWorkScheduleSection
+        issue={pastNgoOngoing}
+        onIssueUpdated={onIssueUpdated}
+      />
+    );
+    await user.click(screen.getByRole("button", { name: /Update completion/i }));
+    const compDialog = screen.getByRole("dialog");
+    expect(within(compDialog).queryByText(/final completion release/i)).not.toBeInTheDocument();
   });
 });
