@@ -436,4 +436,57 @@ describe("Community Activity Registration Lifecycle UI & Error Handling", () => 
     expect(await screen.findByRole("button", { name: /^Registered$/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /View Chat History/i })).toBeInTheDocument();
   });
+
+  it("portals RegisterActivityModal to document.body outside sticky/space-y-6 containers with full-viewport backdrop classes", async () => {
+    const user = userEvent.setup();
+    mockedGetStatus.mockResolvedValueOnce({
+      success: true,
+      status: {
+        isRegistered: false,
+        currentParticipants: 2,
+        maxCapacity: 10,
+        remainingSlots: 8,
+        isRegistrationOpen: true,
+        requiresCommunityChat: false,
+      },
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <div
+          data-testid="sticky-sidebar-parent"
+          className="lg:col-span-5 xl:col-span-4 space-y-6 lg:sticky lg:top-6"
+        >
+          <JoinActivitySection issue={makeCommunityIssue("FUNDRAISING")} />
+        </div>
+      </MemoryRouter>
+    );
+
+    await user.click(await screen.findByRole("button", { name: /Participate \/ Join/i }));
+
+    const dialog = screen.getByRole("dialog", { name: /Volunteer Registration/i });
+    const sidebar = container.querySelector('[data-testid="sticky-sidebar-parent"]');
+
+    // Must render into document.body via portal, completely outside the sticky + space-y-6 column
+    expect(dialog.parentElement).toBe(document.body);
+    expect(sidebar?.contains(dialog)).toBe(false);
+
+    // Backdrop must span viewport cleanly with zero margin shift and overlay navbar stacking context
+    expect(dialog.className).toContain("fixed");
+    expect(dialog.className).toContain("inset-0");
+    expect(dialog.className).toContain("m-0");
+    expect(dialog.className).toContain("z-[100]");
+    expect(dialog.className).toContain("backdrop-blur-xs");
+    expect(dialog.className).toContain("overflow-y-auto");
+
+    // Card supports vertical centering and responsive scrolling on short viewports
+    const dialogCard = dialog.firstElementChild as HTMLElement;
+    expect(dialogCard.className).toContain("my-auto");
+    expect(dialogCard.className).toContain("max-h-[calc(100dvh-2rem)]");
+    expect(dialogCard.className).toContain("overflow-y-auto");
+
+    // Closing restores clean unmounted portal state
+    await user.click(screen.getByRole("button", { name: /Close registration dialog/i }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
 });

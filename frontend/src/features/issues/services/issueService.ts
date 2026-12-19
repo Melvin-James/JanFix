@@ -41,10 +41,12 @@ export const createIssue = async (
 };
 
 export const getIssueById = async (
-  issueId: string
+  issueId: string,
+  signal?: AbortSignal
 ): Promise<IssueDetailsResponse> => {
   const response = await axiosInstance.get<IssueDetailsResponse>(
-    `/issues/${issueId}`
+    `/issues/${issueId}`,
+    signal ? { signal } : undefined
   );
   return response.data;
 };
