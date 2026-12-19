@@ -40,10 +40,12 @@ export const getIssueDonations = async (
 };
 
 export const getDonationStatus = async (
-  donationId: string
+  donationId: string,
+  signal?: AbortSignal
 ): Promise<DonationStatusResponse> => {
   const response = await axiosInstance.get<{ data: DonationStatusResponse }>(
-    ApiEndpoints.DONATIONS.STATUS(donationId)
+    ApiEndpoints.DONATIONS.STATUS(donationId),
+    signal ? { signal } : undefined
   );
   return response.data.data;
 };
