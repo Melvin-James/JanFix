@@ -5,11 +5,18 @@
   "main": "index.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "tsc",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "start": "node dist/server.js",
-    "lint": "eslint \"src/**/*.ts\"",
-    "lint:fix": "eslint \"src/**/*.ts\" --fix",
-    "test": "tsx src/tests/issueSocialModels.test.ts && tsx src/tests/issueUpvoteApi.test.ts && tsx src/tests/feedUpvoteBatching.test.ts && tsx src/tests/issueCommentsApi.test.ts && tsx src/tests/adminIssueListingApi.test.ts && tsx src/tests/adminIssueDecisionApi.test.ts && tsx src/tests/userProfileAndReportsApi.test.ts && tsx src/tests/providerModeAndWorkspaceApi.test.ts && tsx src/tests/communityActivitiesLifecycle.test.ts && tsx src/tests/communityActivityRegistration.test.ts && tsx src/tests/communityChat.test.ts && tsx src/tests/realtimeNotifications.test.ts && tsx src/tests/privateIssueMembership.test.ts && tsx src/tests/stripeDonationLifecycle.test.ts && tsx src/tests/goalReachedAndExpectedStartDate.test.ts && tsx src/tests/providerReleasesLifecycle.test.ts && tsx src/tests/providerWorkScheduling.test.ts && tsx src/tests/janFixFundsAccounting.test.ts && tsx src/tests/financialRevenueAndReconciliation.test.ts && tsx src/tests/publicMapAndStatsApi.test.ts && tsx src/tests/rbacAdminRestriction.test.ts"
+    "lint": "eslint \"src/**/*.ts\" \"tests/**/*.ts\"",
+    "lint:fix": "eslint \"src/**/*.ts\" \"tests/**/*.ts\" --fix",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "test:ci": "vitest run --reporter=verbose",
+    "test:legacy": "NODE_ENV=test tsx src/tests/issueSocialModels.test.ts && NODE_ENV=test tsx src/tests/issueUpvoteApi.test.ts && NODE_ENV=test tsx src/tests/feedUpvoteBatching.test.ts && NODE_ENV=test tsx src/tests/issueCommentsApi.test.ts && NODE_ENV=test tsx src/tests/adminIssueListingApi.test.ts && NODE_ENV=test tsx src/tests/adminIssueDecisionApi.test.ts && NODE_ENV=test tsx src/tests/userProfileAndReportsApi.test.ts && NODE_ENV=test tsx src/tests/providerModeAndWorkspaceApi.test.ts && NODE_ENV=test tsx src/tests/communityActivitiesLifecycle.test.ts && NODE_ENV=test tsx src/tests/communityActivityRegistration.test.ts && NODE_ENV=test tsx src/tests/communityChat.test.ts && NODE_ENV=test tsx src/tests/realtimeNotifications.test.ts && NODE_ENV=test tsx src/tests/privateIssueMembership.test.ts && NODE_ENV=test tsx src/tests/stripeDonationLifecycle.test.ts && NODE_ENV=test tsx src/tests/goalReachedAndExpectedStartDate.test.ts && NODE_ENV=test tsx src/tests/providerReleasesLifecycle.test.ts && NODE_ENV=test tsx src/tests/providerWorkScheduling.test.ts && NODE_ENV=test tsx src/tests/janFixFundsAccounting.test.ts && NODE_ENV=test tsx src/tests/financialRevenueAndReconciliation.test.ts && NODE_ENV=test tsx src/tests/publicMapAndStatsApi.test.ts && NODE_ENV=test tsx src/tests/rbacAdminRestriction.test.ts"
   },
   "keywords": [],
   "author": "",
@@ -51,13 +58,17 @@
     "@types/multer": "^2.1.0",
     "@types/node": "^25.9.1",
     "@types/nodemailer": "^8.0.0",
+    "@types/supertest": "^7.2.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.12.0",
     "globals": "^17.13.0",
     "pino-pretty": "^13.2.0",
     "socket.io-client": "^4.8.4",
+    "supertest": "^7.3.2",
     "ts-node-dev": "^2.0.0",
     "tsx": "^4.22.4",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.71.2"
+    "typescript-eslint": "^8.71.2",
+    "vitest": "^5.1.2"
   }
 }

@@ -1,12 +1,9 @@
+import "./helpers/loadTestEnv.ts";
 import assert from "node:assert/strict";
-import path from "node:path";
 import mongoose, { Types } from "mongoose";
-import dotenv from "dotenv";
 import type Stripe from "stripe";
 import type { Request, Response, NextFunction } from "express";
 
-dotenv.config({ path: path.resolve(process.cwd(), "backend/.env") });
-dotenv.config();
 
 import { IssueStatus } from "../domain/enums/IssueStatus.ts";
 import { IssueVisibility } from "../domain/enums/IssueVisibility.ts";
@@ -178,18 +175,12 @@ async function runTests() {
         console.log("  ✓ Pure financial helpers, Asia/Kolkata buckets & reconciliation logic verified");
     }
 
-    if (!process.env.TEST_MONGO_URI && process.env.MONGO_URI) {
-        process.env.TEST_MONGO_URI = process.env.MONGO_URI.replace(
-            /\/([^/?]+)(\?|$)/,
-            "/JanFixTest$2"
-        );
-    }
     const mongoUri = resolveSafeTestMongoUri();
     await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });
     assert.notEqual(
         mongoose.connection.name,
         "JanFix",
-        "Tests must run against isolated JanFixTest database, never shared JanFix DB"
+        "Tests must run against isolated janfix_test database, never shared JanFix DB"
     );
     await Promise.all([
         CategoryModel.init(),

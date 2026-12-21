@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { env } from "../config/env.ts";
+import { env, assertSafeTestMongoUri, isExplicitTestDatabaseName } from "../config/env.ts";
 import logger from "../../shared/utils/logger.ts";
 
 let listenersRegistered = false;
@@ -29,9 +29,21 @@ const connectDB = async (): Promise<mongoose.Connection> => {
     }
 
     try {
-        await mongoose.connect(env.MONGO_URI, {
+        const targetUri =
+            env.NODE_ENV === "test"
+                ? assertSafeTestMongoUri(env.MONGODB_TEST_URI || env.MONGO_URI)
+                : env.MONGO_URI;
+
+        await mongoose.connect(targetUri, {
             serverSelectionTimeoutMS: env.MONGO_SERVER_SELECTION_TIMEOUT_MS,
         });
+
+        if (env.NODE_ENV === "test" && !isExplicitTestDatabaseName(mongoose.connection.name)) {
+            await mongoose.disconnect();
+            throw new Error(
+                `Refusing to keep test connection to non-test database "${mongoose.connection.name || "unknown"}".`
+            );
+        }
 
         logger.info(
             { dbName: mongoose.connection.name || undefined },

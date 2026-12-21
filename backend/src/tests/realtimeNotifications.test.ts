@@ -1,12 +1,9 @@
+import "./helpers/loadTestEnv.ts";
 import assert from "node:assert/strict";
 import http from "node:http";
-import path from "node:path";
 import mongoose, { Types } from "mongoose";
-import dotenv from "dotenv";
 import { io as ioClient, type Socket as ClientSocket } from "socket.io-client";
 
-dotenv.config({ path: path.resolve(process.cwd(), "backend/.env") });
-dotenv.config();
 
 import app from "../app.ts";
 import { closeSocketServer, initSocketServer } from "../infrastructure/socket/socketServer.ts";

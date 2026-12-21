@@ -38,5 +38,15 @@
     "moduleDetection": "force",
     "rewriteRelativeImportExtensions": true,
     "skipLibCheck": true,
-  }
+  },
+   "include": ["src/**/*.ts"],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "coverage",
+    "tests",
+    "src/tests",
+    "src/**/*.test.ts",
+    "src/**/*.spec.ts"
+  ]
 }

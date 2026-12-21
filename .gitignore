@@ -1,5 +1,9 @@
 node_modules
 dist
 .env
+.env.test
+.env.test.local
+.env.*.local
+.env.save
 coverage
 .vscode

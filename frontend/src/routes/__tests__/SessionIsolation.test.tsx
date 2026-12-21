@@ -457,7 +457,7 @@ describe("Session Isolation & Post-Login Navigation Regression Suite", () => {
     });
 
     // Simulate Browser Back -> hits /feed unauthenticated -> ProtectedRoute must block content & bounce back to /login with null state
-    await user.click(screen.getByRole("button", { name: "Browser Back" }));
+    await user.click(await screen.findByRole("button", { name: "Browser Back" }));
     await waitFor(() => {
       expect(window.location.pathname).toBe("/login");
     });
