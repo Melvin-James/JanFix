@@ -1,42 +1,70 @@
-import assert from "node:assert/strict";
-import type { Types } from "mongoose";
+import fs from "node:fs";
+import path from "node:path";
+import dotenv from "dotenv";
+import mongoose, { type Types } from "mongoose";
+import {
+    assertSafeTestMongoUri,
+    isExplicitTestDatabaseName,
+} from "../../infrastructure/config/env.ts";
 import { JanFixFundsAccountModel } from "../../infrastructure/models/JanFixFundsAccountModel.ts";
 import { JanFixFundsTransactionModel } from "../../infrastructure/models/JanFixFundsTransactionModel.ts";
 
 /**
  * Resolves a safe MongoDB URI for integration tests.
- * Prefers TEST_MONGO_URI; refuses to run against production when TEST_MONGO_URI is unset.
+ * Prefers .env.test / MONGODB_TEST_URI / TEST_MONGO_URI and refuses to connect to the primary JanFix database.
  */
 export function resolveSafeTestMongoUri(): string {
-    const testMongoUri = process.env.TEST_MONGO_URI?.trim();
-    if (testMongoUri) {
-        return testMongoUri;
+    const backendTestEnvPath = path.resolve(import.meta.dirname, "../../../.env.test");
+    if (fs.existsSync(backendTestEnvPath)) {
+        dotenv.config({ path: backendTestEnvPath, override: true });
     }
 
-    if (process.env.NODE_ENV === "production") {
+    const candidate =
+        process.env.MONGODB_TEST_URI?.trim() ||
+        process.env.TEST_MONGO_URI?.trim() ||
+        process.env.MONGO_URI?.trim();
+
+    return assertSafeTestMongoUri(candidate);
+}
+
+function assertSafeConnectedTestLedgerDatabase(): string {
+    if (mongoose.connection.readyState !== 1) {
         throw new Error(
-            "Refusing to run integration tests against production MONGO_URI. Set TEST_MONGO_URI to an isolated test database."
+            "SAFETY ABORT: Refusing to run cleanupTestJanFixFundsLedger without an active MongoDB test connection."
         );
     }
 
-    const mongoUri = process.env.MONGO_URI?.trim();
-    assert(mongoUri, "TEST_MONGO_URI or MONGO_URI must be provided in .env");
-    return mongoUri;
+    const dbName = mongoose.connection.name;
+    if (!isExplicitTestDatabaseName(dbName) || dbName.trim().toLowerCase() === "janfix") {
+        throw new Error(
+            `SAFETY ABORT: Refusing to run cleanupTestJanFixFundsLedger against non-test MongoDB database "${dbName || "unknown"}".`
+        );
+    }
+
+    return dbName;
 }
 
 /**
  * Atomically deletes ONLY the JanFixFundsTransaction records belonging to the given
  * test issueIds and donationIds, and atomically reverts ONLY their exact credit delta
  * on the singleton JanFixFundsAccount without ever resetting or overwriting its balance.
+ *
+ * Refuses to execute unless Mongoose is actively connected to an explicit test database.
  */
 export async function cleanupTestJanFixFundsLedger(params: {
     issueIds: Types.ObjectId[];
     donationIds: Types.ObjectId[];
 }): Promise<number> {
+    if (mongoose.connection.readyState === 1) {
+        assertSafeConnectedTestLedgerDatabase();
+    }
+
     const { issueIds, donationIds } = params;
     if (issueIds.length === 0 || donationIds.length === 0) {
         return 0;
     }
+
+    assertSafeConnectedTestLedgerDatabase();
 
     const testTxs = await JanFixFundsTransactionModel.find({
         issueId: { $in: issueIds },

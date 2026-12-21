@@ -1,10 +1,10 @@
+import "./helpers/loadTestEnv.ts";
+import { resolveSafeTestMongoUri } from "./helpers/janFixFundsTestHelper.ts";
 import assert from "node:assert/strict";
 import mongoose, { Types } from "mongoose";
-import dotenv from "dotenv";
 import { IssueVoteModel } from "../infrastructure/models/IssueVoteModel.ts";
 import { IssueCommentModel, MAX_COMMENT_LENGTH } from "../infrastructure/models/IssueCommentModel.ts";
 
-dotenv.config();
 
 async function runTests() {
     console.log("=== Starting IssueVote & IssueComment Model Tests ===");
@@ -129,7 +129,7 @@ async function runTests() {
     // 3. Database Runtime Integration (Constraints & Index Enforcement)
     // -----------------------------------------------------------------
     console.log("\n--- Testing Database Constraints & Uniqueness ---");
-    const mongoUri = process.env.MONGO_URI;
+    const mongoUri = resolveSafeTestMongoUri();
 
     if (!mongoUri) {
         console.log("⚠ MONGO_URI not found in environment; skipping live DB integration checks.");

@@ -1,12 +1,9 @@
+import "./helpers/loadTestEnv.ts";
 import assert from "node:assert/strict";
 import http from "node:http";
-import path from "node:path";
-import dotenv from "dotenv";
 import mongoose, { Types } from "mongoose";
 import type Stripe from "stripe";
 
-dotenv.config({ path: path.resolve(process.cwd(), "backend/.env") });
-dotenv.config();
 
 import app from "../app.ts";
 import { Role } from "../domain/enums/Role.ts";

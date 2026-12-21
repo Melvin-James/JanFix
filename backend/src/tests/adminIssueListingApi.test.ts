@@ -1,6 +1,7 @@
+import "./helpers/loadTestEnv.ts";
+import { resolveSafeTestMongoUri } from "./helpers/janFixFundsTestHelper.ts";
 import assert from "node:assert/strict";
 import mongoose, { Types } from "mongoose";
-import dotenv from "dotenv";
 import type { Response } from "express";
 import { IssueStatus } from "../domain/enums/IssueStatus.ts";
 import { IssueVisibility } from "../domain/enums/IssueVisibility.ts";
@@ -29,7 +30,6 @@ import {
     ISSUE_INTERACTION_WINDOW_MS,
 } from "../shared/utils/issueEligibility.ts";
 
-dotenv.config();
 
 const mockStorageService: IStorageService = {
     upload: async () => { throw new Error("Not implemented"); },
@@ -40,8 +40,7 @@ const mockStorageService: IStorageService = {
 async function runTests() {
     console.log("=== Starting Phase 4: Admin Issue Listing API Tests ===");
 
-    const mongoUri = process.env.MONGO_URI;
-    assert(mongoUri, "MONGO_URI must be provided in .env");
+    const mongoUri = resolveSafeTestMongoUri();
 
     console.log("Connecting to MongoDB Atlas...");
     await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });

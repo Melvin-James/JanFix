@@ -1,11 +1,8 @@
+import "./helpers/loadTestEnv.ts";
 import assert from "node:assert/strict";
 import http from "node:http";
-import path from "node:path";
 import mongoose, { Types } from "mongoose";
-import dotenv from "dotenv";
 
-dotenv.config({ path: path.resolve(process.cwd(), "backend/.env") });
-dotenv.config();
 
 import app from "../app.ts";
 import JwtService from "../infrastructure/services/JwtService.ts";

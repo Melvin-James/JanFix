@@ -1,6 +1,7 @@
+import "./helpers/loadTestEnv.ts";
+import { resolveSafeTestMongoUri } from "./helpers/janFixFundsTestHelper.ts";
 import assert from "node:assert/strict";
 import mongoose, { Types } from "mongoose";
-import dotenv from "dotenv";
 import type { Response } from "express";
 import { IssueStatus } from "../domain/enums/IssueStatus.ts";
 import { IssueVisibility } from "../domain/enums/IssueVisibility.ts";
@@ -25,7 +26,6 @@ import type { IIssueAIService, AICommentInput, IssueAIAnalysisResult } from "../
 import type { AuthRequest } from "../shared/types/AuthRequest.ts";
 import ApiError from "../shared/utils/apiError.ts";
 
-dotenv.config();
 
 // Mock AI service for controlled test execution
 class MockIssueAIService implements IIssueAIService {
@@ -194,8 +194,7 @@ async function runJanAITests() {
     // -------------------------------------------------------------------------
     // INTEGRATION TESTS: Database, Cutoff & API
     // -------------------------------------------------------------------------
-    const mongoUri = process.env.MONGO_URI;
-    assert(mongoUri, "MONGO_URI must be provided in .env");
+    const mongoUri = resolveSafeTestMongoUri();
 
     await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });
     console.log("\nConnected to MongoDB.");
