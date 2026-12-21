@@ -1,6 +1,7 @@
+import "./helpers/loadTestEnv.ts";
+import { resolveSafeTestMongoUri } from "./helpers/janFixFundsTestHelper.ts";
 import assert from "node:assert/strict";
 import mongoose, { Types } from "mongoose";
-import dotenv from "dotenv";
 import type { Response } from "express";
 import { IssueStatus } from "../domain/enums/IssueStatus.ts";
 import { IssueVisibility } from "../domain/enums/IssueVisibility.ts";
@@ -16,7 +17,6 @@ import ApiError from "../shared/utils/apiError.ts";
 import { HttpStatusCode } from "../shared/enums/HttpStatusCode.ts";
 import type { AuthRequest } from "../shared/types/AuthRequest.ts";
 
-dotenv.config();
 
 function createMockIssue(
     id: string,
@@ -52,6 +52,12 @@ async function runTests() {
 
     const publicIssueId = new Types.ObjectId().toString();
     const privateApprovedIssueId = new Types.ObjectId().toString();
+    const expiredIssueId = new Types.ObjectId().toString();
+    const trackedIssueObjectIds = [
+        new Types.ObjectId(publicIssueId),
+        new Types.ObjectId(privateApprovedIssueId),
+        new Types.ObjectId(expiredIssueId),
+    ];
 
     const issuesMap = new Map<string, Issue>();
     issuesMap.set(publicIssueId, createMockIssue(publicIssueId, creatorId, IssueVisibility.PUBLIC, IssueStatus.REPORTED));
@@ -83,8 +89,7 @@ async function runTests() {
     // -------------------------------------------------------------
     // LIVE DB SETUP FOR CONCURRENCY & INDEX VERIFICATION
     // -------------------------------------------------------------
-    const mongoUri = process.env.MONGO_URI;
-    assert(mongoUri, "MONGO_URI must be provided in .env");
+    const mongoUri = resolveSafeTestMongoUri();
 
     console.log("Connecting to MongoDB Atlas...");
     await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });
@@ -113,7 +118,7 @@ async function runTests() {
     try {
         // Clean up any stale votes for our test issues
         await IssueVoteModel.deleteMany({
-            issueId: { $in: [new Types.ObjectId(publicIssueId), new Types.ObjectId(privateApprovedIssueId)] },
+            issueId: { $in: trackedIssueObjectIds },
         });
 
         // -------------------------------------------------------------
@@ -327,7 +332,6 @@ async function runTests() {
         // SCENARIO 12: Adding an upvote after interaction window expires is rejected
         // -------------------------------------------------------------
         console.log("\n--- Scenario 12: Add upvote after expiry is rejected ---");
-        const expiredIssueId = new Types.ObjectId().toString();
         const expiredIssue = createMockIssue(expiredIssueId, creatorId, IssueVisibility.PUBLIC, IssueStatus.REPORTED);
         // Created 10 minutes ago (> 1 minute interaction window)
         expiredIssue.createdAt = new Date(Date.now() - 25 * 60 * 60 * 1000);
@@ -378,7 +382,7 @@ async function runTests() {
     } finally {
         // Cleanup test data
         await IssueVoteModel.deleteMany({
-            issueId: { $in: [new Types.ObjectId(publicIssueId), new Types.ObjectId(privateApprovedIssueId)] },
+            issueId: { $in: trackedIssueObjectIds },
         });
         await mongoose.disconnect();
         console.log("\nâœ” Database disconnected and test records cleaned up.");

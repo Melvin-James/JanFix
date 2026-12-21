@@ -12,7 +12,7 @@ export default tseslint.config(
     ],
   },
   {
-    files: ["src/**/*.ts"],
+    files: ["src/**/*.ts", "tests/**/*.ts"],
     extends: [
       js.configs.recommended,
       ...tseslint.configs.recommended,

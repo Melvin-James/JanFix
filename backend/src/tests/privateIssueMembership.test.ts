@@ -1,3 +1,5 @@
+import "./helpers/loadTestEnv.ts";
+import { resolveSafeTestMongoUri } from "./helpers/janFixFundsTestHelper.ts";
 import assert from "node:assert/strict";
 import mongoose, { Types } from "mongoose";
 
@@ -39,8 +41,7 @@ class MockStorageService implements IStorageService {
 async function runPrivateIssueMembershipTests() {
     console.log("=== JanFix Private Issue Membership & Restricted Access Test Suite ===");
 
-    const mongoUri = process.env.MONGO_URI;
-    assert(mongoUri, "MONGO_URI must be provided in .env");
+    const mongoUri = resolveSafeTestMongoUri();
 
     await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });
     await Promise.all([

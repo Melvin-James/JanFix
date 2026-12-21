@@ -1,5 +1,6 @@
+import "./helpers/loadTestEnv.ts";
+import { resolveSafeTestMongoUri } from "./helpers/janFixFundsTestHelper.ts";
 import assert from "node:assert/strict";
-import dotenv from "dotenv";
 import mongoose, { Types } from "mongoose";
 import type { Response } from "express";
 
@@ -43,7 +44,6 @@ import type { AuthRequest } from "../shared/types/AuthRequest.ts";
 import ApiError from "../shared/utils/apiError.ts";
 import { HttpStatusCode } from "../shared/enums/HttpStatusCode.ts";
 
-dotenv.config();
 
 const mockStorageService: IStorageService = {
     upload: async () => ({
@@ -69,8 +69,7 @@ const sampleRoadmap = (startTime = "09:00", endTime = "17:00") => [
 
 async function runTests() {
     console.log("=== Starting Provider Dashboard API Tests ===");
-    const mongoUri = process.env.MONGO_URI;
-    assert(mongoUri, "MONGO_URI must be set");
+    const mongoUri = resolveSafeTestMongoUri();
 
     await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });
 

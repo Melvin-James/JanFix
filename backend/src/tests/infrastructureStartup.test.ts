@@ -1,3 +1,4 @@
+import "./helpers/loadTestEnv.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import net from "node:net";
@@ -257,7 +258,8 @@ async function testServerStartupSequencing(): Promise<void> {
     const mongoFailResult = await runServerProcess(
         {
             PORT: String(failMongoPort),
-            MONGO_URI: "mongodb://127.0.0.1:27999/janfix_unreachable",
+            MONGODB_TEST_URI: "mongodb://127.0.0.1:27999/janfix_unreachable_test",
+            MONGO_URI: "mongodb://127.0.0.1:27999/janfix_unreachable_test",
             MONGO_SERVER_SELECTION_TIMEOUT_MS: "1500",
         },
         null

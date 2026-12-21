@@ -1,10 +1,7 @@
+import "./helpers/loadTestEnv.ts";
 import assert from "node:assert/strict";
-import path from "node:path";
 import mongoose, { Types } from "mongoose";
-import dotenv from "dotenv";
 
-dotenv.config({ path: path.resolve(process.cwd(), "backend/.env") });
-dotenv.config();
 
 import { IssueStatus } from "../domain/enums/IssueStatus.ts";
 import { ExecutionStatus } from "../domain/enums/ExecutionStatus.ts";

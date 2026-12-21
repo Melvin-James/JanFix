@@ -1,6 +1,7 @@
+import "./helpers/loadTestEnv.ts";
+import { resolveSafeTestMongoUri } from "./helpers/janFixFundsTestHelper.ts";
 import assert from "node:assert/strict";
 import mongoose, { Types } from "mongoose";
-import dotenv from "dotenv";
 import type { Response } from "express";
 import { IssueStatus } from "../domain/enums/IssueStatus.ts";
 import { IssueVisibility } from "../domain/enums/IssueVisibility.ts";
@@ -20,7 +21,6 @@ import { Role } from "../domain/enums/Role.ts";
 import { AuthProvider } from "../domain/enums/AuthProvider.ts";
 import { AccountStatus } from "../domain/enums/AccountStatus.ts";
 
-dotenv.config();
 
 function createMockIssue(
     id: string,
@@ -104,8 +104,7 @@ async function runTests() {
     // -------------------------------------------------------------
     // LIVE DB SETUP FOR PERSISTENCE & POPULATION
     // -------------------------------------------------------------
-    const mongoUri = process.env.MONGO_URI;
-    assert(mongoUri, "MONGO_URI must be provided in .env");
+    const mongoUri = resolveSafeTestMongoUri();
 
     console.log("Connecting to MongoDB Atlas...");
     await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });

@@ -1,6 +1,7 @@
+import "./helpers/loadTestEnv.ts";
+import { resolveSafeTestMongoUri } from "./helpers/janFixFundsTestHelper.ts";
 import assert from "node:assert/strict";
 import mongoose, { Types } from "mongoose";
-import dotenv from "dotenv";
 import { IssueStatus } from "../domain/enums/IssueStatus.ts";
 import { IssueVisibility } from "../domain/enums/IssueVisibility.ts";
 import { Role } from "../domain/enums/Role.ts";
@@ -26,7 +27,6 @@ import { GetProviderIssuesUseCase } from "../application/use-cases/provider/GetP
 import { GetProviderIssueDetailsUseCase } from "../application/use-cases/provider/GetProviderIssueDetailsUseCase.ts";
 import ApiError from "../shared/utils/apiError.ts";
 
-dotenv.config();
 
 const mockStorageService = {
     upload: async () => ({} as never),
@@ -37,8 +37,7 @@ const mockStorageService = {
 async function runProposalTests() {
     console.log("=== Starting Proposal Submission & Lifecycle Tests ===");
 
-    const mongoUri = process.env.MONGO_URI;
-    assert(mongoUri, "MONGO_URI must be provided in .env");
+    const mongoUri = resolveSafeTestMongoUri();
 
     await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });
     console.log("Connected to MongoDB.");

@@ -1,12 +1,9 @@
+import "./helpers/loadTestEnv.ts";
+import { resolveSafeTestMongoUri } from "./helpers/janFixFundsTestHelper.ts";
 import assert from "node:assert/strict";
 import http from "node:http";
-import path from "node:path";
 import mongoose, { Types } from "mongoose";
-import dotenv from "dotenv";
 
-dotenv.config({ path: path.resolve(process.cwd(), ".env") });
-dotenv.config({ path: path.resolve(process.cwd(), "backend/.env") });
-dotenv.config();
 
 import app from "../app.ts";
 import { IssueStatus } from "../domain/enums/IssueStatus.ts";
@@ -141,8 +138,7 @@ async function runTests() {
     console.log("=== Starting Public Map & Public Stats Authorization Tests ===");
     await runUnitChecks();
 
-    const mongoUri = process.env.MONGO_URI;
-    assert(mongoUri, "MONGO_URI must be provided in .env");
+    const mongoUri = resolveSafeTestMongoUri();
 
     await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });
     await IssueModel.init();
