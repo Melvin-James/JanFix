@@ -24,6 +24,9 @@ FROM nginx:alpine
 # Copy the built static files from Stage 1 into Nginx's public folder
 COPY --from=builder /app/dist /usr/share/nginx/html
 
+# Copy custom Nginx configuration
+COPY nginx/default.conf /etc/nginx/conf.d/default.conf
+
 EXPOSE 80
 
 CMD ["nginx", "-g", "daemon off;"]
