@@ -5,14 +5,30 @@ import type {
   SocketConnectionStatus,
 } from "../types/chat";
 
-const getSocketBaseUrl = (): string => {
-  const apiUrl = import.meta.env.VITE_API_BASE_URL as string | undefined;
-  if (!apiUrl) return "http://localhost:5000";
+const DEFAULT_SOCKET_BASE_URL = "http://localhost:5000";
+
+/**
+ * Resolves the Socket.IO server origin from `VITE_API_BASE_URL`, supporting both
+ * absolute URLs (local dev) and relative paths like `/api/v1` (same-origin prod).
+ */
+export const getSocketBaseUrl = (): string => {
+  const apiUrl = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim();
+  if (!apiUrl) return DEFAULT_SOCKET_BASE_URL;
+
   try {
-    const parsed = new URL(apiUrl);
+    const base =
+      typeof window !== "undefined" &&
+      window.location?.origin &&
+      window.location.origin !== "null"
+        ? window.location.origin
+        : DEFAULT_SOCKET_BASE_URL;
+    const parsed = new URL(apiUrl, base);
+    if (!parsed.origin || parsed.origin === "null") {
+      return DEFAULT_SOCKET_BASE_URL;
+    }
     return parsed.origin;
   } catch {
-    return "http://localhost:5000";
+    return DEFAULT_SOCKET_BASE_URL;
   }
 };
 
