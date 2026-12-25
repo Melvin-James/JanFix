@@ -1,0 +1,16 @@
+services:
+  backend:
+    image: ghcr.io/melvin-james/janfix-backend:latest
+    env_file:
+      - ./backend/.env
+    expose:
+      - "5000"
+    restart: always
+
+  frontend:
+    image: ghcr.io/melvin-james/janfix-frontend:latest
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    restart: always
