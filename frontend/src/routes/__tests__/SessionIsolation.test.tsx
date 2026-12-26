@@ -430,7 +430,7 @@ describe("Session Isolation & Post-Login Navigation Regression Suite", () => {
 
   it("prevents Browser Back after logout from exposing protected content or capturing stale redirect for Lenin", async () => {
     const user = userEvent.setup();
-    window.history.pushState({}, "", "/feed");
+    window.history.replaceState({}, "", "/feed");
 
     useAuthStore.setState({ user: antasUser, activeMode: "USER", isAuthLoading: false });
     mockedLoginUser.mockResolvedValueOnce({
